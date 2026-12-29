@@ -1,10 +1,19 @@
-# annita_africa & Africa
+# annita-africa
 
-**An ultra-lightweight, AI-native programming language (`.anaf`) and standalone neural engine, built from scratch in C — zero dependencies, zero GPUs, zero cloud.**
+**An ultra-lightweight, AI-native programming language and standalone neural engine, built from scratch in C — zero dependencies, zero GPUs, zero cloud.**
 
-Inspired by the open-source spirit of Linux, **annita_africa** strips away the bloat of general-purpose languages and heavy AI frameworks. Neural networks, static tensor memory, and backpropagation are built directly into the core syntax. There is nothing to install, nothing to import, and nothing to rent.
+![CI](https://github.com/an-nita-llc/annita-africa/actions/workflows/ci.yml/badge.svg)
 
-## Why annita_africa?
+This monorepo hosts two tightly-coupled but cleanly separated projects under strict folder boundaries:
+
+| Folder      | Project                       | Contents                                                                  |
+| :---------- | :---------------------------- | :------------------------------------------------------------------------ |
+| [`lang/`](lang/)   | **annita_africa language** | The `.anaf` interpreter (single-file C), language specification, safety tests |
+| [`africa/`](africa/) | **Africa AI engine**      | Neural models written in `.anaf`, datasets, architecture documentation     |
+
+Inspired by the open-source spirit of Linux: strip away the bloat, keep everything transparent, and let contributors improve both halves without breaking each other.
+
+## Why annita-africa?
 
 - **Zero Dependencies** — compiles to a single standalone executable using only standard C (`stdio`, `stdlib`, `string`, `math`, `ctype`). No Python, no PyTorch, no packages, no internet.
 - **Hardware Friendly** — trains and runs in kilobytes of static RAM on a standard CPU. No GPU required.
@@ -14,7 +23,7 @@ Inspired by the open-source spirit of Linux, **annita_africa** strips away the b
 
 ## Verified: Africa learns XOR
 
-XOR is the classic problem that a single-layer perceptron *cannot* solve. Africa solves it with a real 2-layer network and genuine backpropagation. Actual output from `examples/xor.anaf`:
+XOR is the classic problem a single-layer perceptron *cannot* solve. Africa solves it with a real two-layer network and genuine backpropagation. Actual output from `africa/models/xor/train.anaf`:
 
 ```text
 [Africa] initialized [2 -> 4 -> 1] in static memory
@@ -28,7 +37,7 @@ XOR is the classic problem that a single-layer perceptron *cannot* solve. Africa
 [Africa] saved weights to 'africa_xor.bin'
 ```
 
-`examples/verify_load.anaf` then proves the brain persists: a fresh process loads the saved weights and answers correctly with zero training.
+`africa/models/xor/verify.anaf` then proves the brain persists: a fresh process loads the saved weights and answers correctly with zero training.
 
 ## Quickstart
 
@@ -36,27 +45,27 @@ XOR is the classic problem that a single-layer perceptron *cannot* solve. Africa
 
 **Windows (MinGW/GCC):**
 ```bat
-gcc src\anaf.c -O2 -o anaf.exe
+gcc lang\src\anaf.c -O2 -o anaf.exe
 ```
 
 **Linux / macOS:**
 ```bash
-cc src/anaf.c -O2 -lm -o anaf
+cc lang/src/anaf.c -O2 -lm -o anaf
 ```
 
-(TinyCC works too: `tcc src/anaf.c -O2 -o anaf` — the whole engine is small enough to fit in under a megabyte.)
+(TinyCC works too: `tcc lang/src/anaf.c -O2 -o anaf` — the whole engine is small.)
 
-### 2. Run your first AI script
+### 2. Run Africa's first test (from the repository root)
 
 ```bash
 # Windows
-anaf.exe examples\xor.anaf
+anaf.exe africa\models\xor\train.anaf
 
 # Linux / macOS
-./anaf examples/xor.anaf
+./anaf africa/models/xor/train.anaf
 ```
 
-The script itself (`examples/xor.anaf`) is plain annita_africa:
+The script itself is plain annita_africa:
 
 ```text
 // Boot Africa: 2 inputs, 4 hidden neurons, 1 output
@@ -86,11 +95,11 @@ save Africa "africa_xor.bin"
 
 ## Language Reference (v0.1)
 
-One command per line. `//` starts a comment.
+One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md`](lang/docs/SPEC.md).
 
 | Command | Description |
 | :--- | :--- |
-| `init Africa [in -> hid -> out]` | Allocates a 2-layer network in static memory (weights randomized, deterministic seed). |
+| `init Africa [in -> hid -> out]` | Allocates a two-layer network in static memory (deterministic random weights). |
 | `data <name> = [v1, v2, ...]` | Declares a flat tensor in static memory (max 1024 elements). |
 | `let <name> = <number or array>` | Same as `data`, for scalars or tensors. |
 | `train Africa(X, Y) epochs=N lr=F` | Trains with real backpropagation (sigmoid activation, MSE loss). |
@@ -101,38 +110,64 @@ One command per line. `//` starts a comment.
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
-## Project Structure
+## Repository Layout
 
 ```text
 annita-africa/
-├── src/
-│   └── anaf.c              # The v0.1 interpreter (single file, zero dependencies)
-├── examples/
-│   ├── xor.anaf            # Trains Africa on XOR and saves its brain
-│   └── verify_load.anaf    # Proves the saved brain persists across processes
+├── .github/
+│   └── workflows/
+│       └── ci.yml                 # Automated build + AI verification on every push
+├── lang/                          # PROJECT 1: The annita_africa Programming Language
+│   ├── src/
+│   │   └── anaf.c                 # Core runtime & static memory engine
+│   ├── tests/
+│   │   ├── bounds_check.anaf      # Language & memory safety stress test
+│   │   ├── invalid_dimension.anaf # Must-fail: dimensions exceed static limits
+│   │   └── invalid_tensor.anaf    # Must-fail: non-numeric tensor element
+│   └── docs/
+│       └── SPEC.md                # Formal v0.1 Language Specification
+├── africa/                        # PROJECT 2: The Africa AI Engine (built with .anaf)
+│   ├── models/
+│   │   └── xor/
+│   │       ├── train.anaf         # XOR training pipeline
+│   │       └── verify.anaf        # Persistence & inference test
+│   ├── datasets/                  # Ready for v0.2 CSV datasets
+│   └── docs/
+│       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── .gitignore
-├── LICENSE                 # GNU GPLv3
+├── CHANGELOG.md
+├── CONTRIBUTING.md                # Contributor guidelines & PR rules
+├── LICENSE                        # GNU GPLv3
 └── README.md
 ```
 
+## CI & Verification
+
+Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
+
+1. Compiles `lang/src/anaf.c` with strict `-Wall -Wextra`
+2. Runs the language stress test (multi-row tensors)
+3. Trains Africa on XOR and **asserts the learned values** (convergence gate)
+4. Verifies the saved brain loads and answers correctly in a fresh process
+5. Confirms malformed scripts are rejected safely with exit code 1
+
+## Branch Model
+
+- **`main`** — always holds the stable, verified release of both `lang/` and `africa/`
+- **`dev/lang`** — language & runtime development
+- **`dev/africa`** — models & neural architecture development
+
 ## Roadmap
 
-- [x] **v0.1** — Standalone C interpreter, static arena memory, 2-layer MLP with backpropagation, binary weight persistence (`save`/`load`).
-- [ ] **v0.2** — CSV dataset loader (`load_csv`) for training on real-world tabular datasets.
-- [ ] **v0.3** — Configurable activations (`relu`, `tanh`) and multi-hidden-layer architectures.
+- [x] **v0.1** — Standalone C interpreter, static arena memory, two-layer MLP with backpropagation, binary weight persistence (`save`/`load`), CI verification gate.
+- [ ] **v0.2** — CSV dataset loader (`load_csv`) for real-world tabular datasets; configurable activations (`relu`, `tanh`).
+- [ ] **v0.3** — Multi-hidden-layer architectures; versioned, portable brain file format.
 - [ ] **v0.4** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.5** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
 ## Contributing
 
-Contributions are welcome — this project lives by the same spirit that built Linux.
-
-1. Fork the repo and create a branch.
-2. Keep the core rules intact: **standard C only, no dynamic allocation in the engine, every input bounds-checked.**
-3. Add or update an example under `examples/` and make sure it runs.
-4. Open a pull request describing what you changed and why.
-
-Good first tasks: new activation functions, CSV loading, better error messages, more examples.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md). Short version: standard C only, no dynamic allocation, bounds-check everything, keep CI green.
 
 ## License
 

@@ -1,0 +1,3 @@
+// invalid_dimension.anaf -- MUST fail (used by the CI rejection test).
+// 99 inputs exceeds the MAX_IN static limit of 32.
+init Africa [99 -> 4 -> 1]

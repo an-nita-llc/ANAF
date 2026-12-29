@@ -1,0 +1,19 @@
+// ============================================================
+//  bounds_check.anaf -- language stress test (must exit 0).
+//
+//  Exercises the static arena beyond the XOR example: a larger
+//  network, multi-row flat-packed tensors, and inference on an
+//  unseen input. Any bounds violation would abort here.
+// ============================================================
+
+init Africa [8 -> 16 -> 2]
+
+// 2 samples x 8 inputs, flat-packed into one tensor
+data inputs = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+data targets = [0.5, 0.5, 0.5, 0.5]
+
+train Africa(inputs, targets) epochs=100 lr=0.1
+
+// Inference on an input outside the training set
+predict Africa([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]) -> r
+speak r

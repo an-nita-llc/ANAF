@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile anaf (strict warnings)
+        run: cc lang/src/anaf.c -O2 -Wall -Wextra -o anaf
+
+      - name: Language stress test (multi-row tensors)
+        run: ./anaf lang/tests/bounds_check.anaf
+
+      - name: Africa learns XOR
+        run: |
+          ./anaf africa/models/xor/train.anaf | tee train_out.txt
+          grep -E "p0\] 0\.0" train_out.txt
+          grep -E "p1\] 0\.9" train_out.txt
+          grep -E "p2\] 0\.9" train_out.txt
+          grep -E "p3\] 0\.0" train_out.txt
+
+      - name: Trained brain persists across processes
+        run: |
+          ./anaf africa/models/xor/verify.anaf | tee verify_out.txt
+          grep -E "a\] 0\.9" verify_out.txt
+          grep -E "b\] 0\.0" verify_out.txt
+
+      - name: Malformed scripts are rejected safely
+        run: |
+          ./anaf lang/tests/invalid_dimension.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_tensor.anaf && exit 1 || true
