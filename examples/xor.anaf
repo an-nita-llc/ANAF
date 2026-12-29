@@ -1,0 +1,31 @@
+// ============================================================
+//  xor.anaf -- Africa's first real test
+//
+//  The XOR problem: impossible for a single-layer perceptron,
+//  solved here by a 2-layer network with backpropagation.
+// ============================================================
+
+// Boot Africa: 2 inputs, 4 hidden neurons, 1 output
+init Africa [2 -> 4 -> 1]
+
+// XOR truth table (4 rows, flat-packed)
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+
+// Train for 10,000 epochs at learning rate 0.5
+train Africa(inputs, targets) epochs=10000 lr=0.5
+
+// Test all four XOR cases
+predict Africa([0.0, 0.0]) -> p0
+predict Africa([0.0, 1.0]) -> p1
+predict Africa([1.0, 0.0]) -> p2
+predict Africa([1.0, 1.0]) -> p3
+
+// Expected: p0 ~ 0.0, p1 ~ 1.0, p2 ~ 1.0, p3 ~ 0.0
+speak p0
+speak p1
+speak p2
+speak p3
+
+// Persist Africa's trained weights to disk
+save Africa "africa_xor.bin"

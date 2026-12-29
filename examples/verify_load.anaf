@@ -1,0 +1,13 @@
+// ============================================================
+//  verify_load.anaf -- proves Africa's memory persists.
+//  No training here: Africa wakes up with the brain it saved
+//  in a completely separate process run.
+// ============================================================
+
+load Africa "africa_xor.bin"
+
+predict Africa([0.0, 1.0]) -> a
+predict Africa([1.0, 1.0]) -> b
+
+speak a
+speak b

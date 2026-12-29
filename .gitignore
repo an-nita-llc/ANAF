@@ -1,0 +1,7 @@
+# Build artifacts -- everyone compiles their own anaf binary
+*.exe
+*.obj
+*.o
+
+# Trained brain files (regenerate them by running the examples)
+*.bin
