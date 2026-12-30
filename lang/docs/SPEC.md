@@ -106,7 +106,7 @@ Generates a **single self-contained HTML page** with Africa's current (trained) 
   - `title` — **required**; page heading and `<title>`
   - `tagline` — subtitle under the heading
   - `theme` — `midnight` (default), `daylight`, `emerald`, or `sunset` (aliases: `dark` → midnight, `light` → daylight); every page carries a user-facing theme cycle toggle (persisted via `localStorage`)
-  - `layout` — `card` (default: input form + result) or `chat` (conversation UI: bubbles, turn-by-turn input, in-browser recurrent memory, session reset). `chat` requires at least one hidden layer.
+  - `layout` — `card` (default: input form + result) or `chat` (conversation UI: bubbles, turn-by-turn input, in-browser recurrent memory, session reset). `chat` requires at least one hidden layer — unless a vocabulary is loaded (see Word Q&A mode below).
   - `accent` — custom accent color, strict `#rrggbb` hex (validated; the only free-form value allowed near the stylesheet)
   - `button` — playground button label (default `Ask Africa`; card layout only)
   - `link` / `link_text` — optional footer hyperlink
@@ -114,7 +114,8 @@ Generates a **single self-contained HTML page** with Africa's current (trained) 
   - `input_labels` — comma-separated input-field labels; missing labels fall back to `Input 1..N`
 - The output folder must already exist.
 - The page embeds the topology, the weights (10-decimal precision), and a small generated JavaScript forward pass. In `card` layout, inference is stateless feed-forward. In `chat` layout the recurrent weights (`w_hh`) are exported too, so the conversation carries Africa's state across turns **in the visitor's browser** — a real stateful conversation with no server.
-- **Security:** every script-supplied string is HTML-escaped before it reaches the page. Labels are the only non-numeric strings emitted into JavaScript and must pass a strict whitelist (letters, digits, spaces, and `. - ( ) / + % :` only); `accent` must be a strict `#rrggbb` hex; anything else is rejected at parse time. The generated page has no injection path from script content.
+- **Word Q&A mode (v0.7):** if `load_vocab` was called before export, the page becomes a question-answering chat instead: the vocabulary words and answer texts are embedded, and a generated JavaScript tokenizer maps typed words to multi-hot inputs. Answers are scored by the same forward pass; below a 30% confidence floor the fallback answer (last vocabulary entry) is shown instead of guessing; zero-known-word questions get a hint. QA mode requires `layout="chat"`.
+- **Security:** every script-supplied string is HTML-escaped before it reaches the page. Labels must pass a strict whitelist (letters, digits, spaces, and `. - ( ) / + % :` only); `accent` must be a strict `#rrggbb` hex. Q&A answer texts are escaped twice: `js_escape` for the JavaScript literal (quotes, backslash, and `\uXXXX` for `< > &`) and runtime HTML escaping before rendering. Anything else is rejected at parse time. The generated page has no injection path from script content.
 
 ### 3.12 `chat Africa`
 
@@ -188,7 +189,7 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
 - `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 96 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 - `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
-- `export_web`: missing or unquoted `title`, unknown options, invalid theme/layout/accent, over-long values, unterminated quotes, labels failing the strict whitelist, `chat` layout without a hidden layer, or a non-existent output folder
+- `export_web`: missing or unquoted `title`, unknown options, invalid theme/layout/accent, over-long values, unterminated quotes, labels failing the strict whitelist, `chat` layout without a hidden layer (unless in QA mode), a loaded vocabulary with a non-chat layout, or a non-existent output folder
 - `chat`: brain not initialized, or no hidden layer for recurrent memory
 - `load_vocab`: unopenable file, unknown section, invalid or non-contiguous ids, non-letter words, word/answer too long or too numerous, empty vocabulary
 - `qa`: brain not trained, vocabulary not loaded, or vocabulary size mismatched against the network dimensions

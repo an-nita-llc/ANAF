@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.6"
+#define ANAF_VERSION "0.7"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -790,6 +790,38 @@ static int split_labels(const char* src, char dst[MAX_DIM][24],
     return n;
 }
 
+/* Escape a string for safe embedding inside a double-quoted
+ * JavaScript literal. Q&A answer texts are the only free-form
+ * strings exported to JavaScript, so this is a security boundary:
+ * backslash/quote are escaped for the JS literal, and < > & are
+ * escaped as \uXXXX so they can never break out -- even after the
+ * JS engine interprets the escapes. */
+static void js_escape(const char* src, char* dst, int dst_size) {
+    int o = 0;
+    for (const char* p = src; *p != '\0'; p++) {
+        const char* rep = NULL;
+        switch (*p) {
+        case '\\':  rep = "\\\\";   break;
+        case '"':   rep = "\\\"";   break;
+        case '\'':  rep = "\\'";    break;
+        case '<':   rep = "\\u003c"; break;
+        case '>':   rep = "\\u003e"; break;
+        case '&':   rep = "\\u0026"; break;
+        default:    break;
+        }
+        if (rep != NULL) {
+            for (const char* r = rep; *r != '\0'; r++) {
+                if (o + 1 >= dst_size) { dst[o] = '\0'; return; }
+                dst[o++] = *r;
+            }
+        } else {
+            if (o + 1 >= dst_size) break;
+            dst[o++] = *p;
+        }
+    }
+    dst[o] = '\0';
+}
+
 static void export_web_cmd(char* line, int line_num) {
     char* p = line + 11; /* skip "export_web " */
 
@@ -901,7 +933,15 @@ static void export_web_cmd(char* line, int line_num) {
         fail(line_num, "Africa must be initialized (and ideally trained) before export_web");
     if (button[0] == '\0') strcpy(button, "Ask Africa");
     if (link_text[0] == '\0') strcpy(link_text, "GitHub");
-    if (strcmp(layout, "chat") == 0 && africa.n_dims < 3)
+
+    /* Word Q&A mode (v0.7): a loaded vocabulary turns the chat page
+     * into a question-answering page. QA is stateless, so it does
+     * not need the hidden-layer requirement below, and it requires
+     * the chat layout. */
+    int qa_mode = (vocab_n > 0);
+    if (qa_mode && strcmp(layout, "chat") != 0)
+        fail(line_num, "a loaded vocabulary requires layout=\"chat\" (qa mode)");
+    if (strcmp(layout, "chat") == 0 && !qa_mode && africa.n_dims < 3)
         fail(line_num, "layout \"chat\" requires at least one hidden layer "
                        "(the conversation's memory needs a recurrent state)");
 
@@ -1024,9 +1064,26 @@ static void export_web_cmd(char* line, int line_num) {
     else
         fprintf(f, "<p class=\"hint\">This brain was loaded from a previously trained file.</p>\n");
 
-    /* ---- Playground: chat conversation or card form ---- */
+    /* ---- Playground: QA chat, numeric chat, or card form ---- */
     int chat_layout = (strcmp(layout, "chat") == 0);
-    if (chat_layout) {
+    if (chat_layout && qa_mode) {
+        fprintf(f,
+"<section class=\"card\">\n"
+"<h2>Ask Africa questions live</h2>\n"
+"<p class=\"hint\">Every question you send runs Africa's trained word knowledge "
+"through a generated forward pass in your browser -- with an honest confidence "
+"floor. Nothing is sent anywhere.</p>\n"
+"<div id=\"chatLog\" class=\"chat-log\">\n"
+"<div class=\"msg africa\">Hi, I'm Africa -- ask me a question in words. "
+"Try: capital of liberia, flag, language, independence, currency, rivers, "
+"mountains, desert, or hello.</div>\n"
+"</div>\n"
+"<div class=\"chat-row\">\n"
+"<input type=\"text\" id=\"chatInput\" autocomplete=\"off\">\n"
+"<button onclick=\"sendTurn()\">Send</button>\n"
+"</div>\n"
+"</section>\n");
+    } else if (chat_layout) {
         fprintf(f,
 "<section class=\"card\">\n"
 "<h2>Talk to Africa live</h2>\n"
@@ -1115,7 +1172,22 @@ static void export_web_cmd(char* line, int line_num) {
     for (int i = 0; i < n_lab_out; i++)
         fprintf(f, "%s\"%s\"", (i > 0) ? ", " : "", lab_out[i]);
     fprintf(f, "];\n");
-    if (chat_layout) {
+    if (qa_mode) {
+        /* Word Q&A mode: vocabulary + answers embedded for the browser.
+         * Words are letters-only (validated by load_vocab); answer
+         * texts pass js_escape before they reach the JavaScript. */
+        fprintf(f, "const VOCAB = [");
+        for (int i = 0; i < vocab_n; i++)
+            fprintf(f, "%s\"%s\"", (i > 0) ? ", " : "", vocab_words[i]);
+        fprintf(f, "];\nconst ANSWERS = [\n");
+        for (int i = 0; i < vocab_ans_n; i++) {
+            char aesc[512];
+            js_escape(vocab_answers[i], aesc, (int)sizeof(aesc));
+            fprintf(f, "%s\"%s\"", (i > 0) ? ",\n" : "", aesc);
+        }
+        fprintf(f, "\n];\n");
+    }
+    if (chat_layout && !qa_mode) {
         /* Recurrent weights power the conversation's in-browser memory */
         fprintf(f, "const HH = [\n");
         int hd = africa.dims[1];
@@ -1142,8 +1214,17 @@ static void export_web_cmd(char* line, int line_num) {
 "    a=z;\n"
 "  }\n"
 "  return a;\n"
+"}\n"
+"function escH(s){return s.replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\");}\n"
+"function addMsg(cls,html){\n"
+"  const log=document.getElementById('chatLog');\n"
+"  const d=document.createElement('div');\n"
+"  d.className='msg '+cls;\n"
+"  d.innerHTML=html;\n"
+"  log.appendChild(d);\n"
+"  log.scrollTop=log.scrollHeight;\n"
 "}\n", f);
-    if (chat_layout) {
+    if (chat_layout && !qa_mode) {
         fputs(
 "let state=new Array(HH[0].length).fill(0);\n"
 "function forwardChat(x){\n"
@@ -1161,7 +1242,6 @@ static void export_web_cmd(char* line, int line_num) {
 "  }\n"
 "  return a;\n"
 "}\n"
-"function escH(s){return s.replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\");}\n"
 "function answerHTML(y){\n"
 "  if(y.length===1) return y[0].toFixed(4);\n"
 "  let h='<div class=\"bars\">';\n"
@@ -1171,14 +1251,6 @@ static void export_web_cmd(char* line, int line_num) {
 "    h+=\"<div class='row'><span>\"+nm+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
 "  }\n"
 "  return h+'</div>';\n"
-"}\n"
-"function addMsg(cls,html){\n"
-"  const log=document.getElementById('chatLog');\n"
-"  const d=document.createElement('div');\n"
-"  d.className='msg '+cls;\n"
-"  d.innerHTML=html;\n"
-"  log.appendChild(d);\n"
-"  log.scrollTop=log.scrollHeight;\n"
 "}\n"
 "function sendTurn(){\n"
 "  const inp=document.getElementById('chatInput');\n"
@@ -1193,7 +1265,8 @@ static void export_web_cmd(char* line, int line_num) {
 "    xs.push(v);\n"
 "  }\n"
 "  if(!ok||xs.length!==TOPO[0]){\n"
-"    addMsg('africa',\"I need exactly \"+TOPO[0]+\" number(s), comma-separated.\");\n"
+"    const hasLetters=/[a-zA-Z]/.test(raw);\n"
+"    addMsg('africa', hasLetters ? \"I only understand numbers here -- for words and questions, open <a href='qa.html'>qa.html</a>.\" : \"I need exactly \"+TOPO[0]+\" number(s), comma-separated.\");\n"
 "    inp.value='';\n"
 "    return;\n"
 "  }\n"
@@ -1209,6 +1282,47 @@ static void export_web_cmd(char* line, int line_num) {
 "}\n"
 "if(typeof document!=='undefined'&&document.getElementById('chatInput')){\n"
 "  document.getElementById('chatInput').placeholder='type '+TOPO[0]+' number(s), comma-separated';\n"
+"  document.getElementById('chatInput').addEventListener('keydown',function(e){if(e.key==='Enter')sendTurn();});\n"
+"}\n", f);
+    } else if (qa_mode) {
+        fputs(
+"const QA_HINT=\"I do not know those words -- try: capital, flag, language, independence, currency, rivers, mountains, desert, or hello.\";\n"
+"function qaTokenize(text){\n"
+"  const low=text.toLowerCase();\n"
+"  const ids=[];\n"
+"  let cur=\"\";\n"
+"  for(let i=0;i<low.length;i++){\n"
+"    const c=low.charCodeAt(i);\n"
+"    if(c>=97&&c<=122) cur+=low[i];\n"
+"    else { if(cur){ const k=VOCAB.indexOf(cur); if(k>=0) ids.push(k); cur=\"\"; } }\n"
+"  }\n"
+"  if(cur){ const k=VOCAB.indexOf(cur); if(k>=0) ids.push(k); }\n"
+"  return ids;\n"
+"}\n"
+"function qaAnswer(text){\n"
+"  const ids=qaTokenize(text);\n"
+"  if(ids.length===0) return null;\n"
+"  const x=new Array(TOPO[0]).fill(0);\n"
+"  for(const i of ids) x[i]=1.0;\n"
+"  const y=forward(x);\n"
+"  let best=0,bv=-1;\n"
+"  for(let j=0;j<y.length;j++) if(y[j]>bv){bv=y[j];best=j;}\n"
+"  if(bv<0.30) return {fallback:true,text:ANSWERS[ANSWERS.length-1],conf:bv};\n"
+"  return {fallback:false,text:ANSWERS[best],conf:bv};\n"
+"}\n"
+"function sendTurn(){\n"
+"  const inp=document.getElementById('chatInput');\n"
+"  const raw=inp.value;\n"
+"  if(!raw.trim())return;\n"
+"  addMsg('user',escH(raw.trim()));\n"
+"  const r=qaAnswer(raw);\n"
+"  if(r===null) addMsg('africa',escH(QA_HINT));\n"
+"  else addMsg('africa',escH(r.text)+(r.fallback?\"\":\"  (\"+Math.round(r.conf*100)+\"% confident)\"));\n"
+"  inp.value='';\n"
+"  inp.focus();\n"
+"}\n"
+"if(typeof document!=='undefined'&&document.getElementById('chatInput')){\n"
+"  document.getElementById('chatInput').placeholder='ask a question in words';\n"
 "  document.getElementById('chatInput').addEventListener('keydown',function(e){if(e.key==='Enter')sendTurn();});\n"
 "}\n", f);
     } else {
@@ -1249,8 +1363,9 @@ static void export_web_cmd(char* line, int line_num) {
     fclose(f);
 
     printf("[anaf] exported web page to '%s' (%ld bytes) -- topology [%s], %s, "
-           "%s theme, %s layout\n", outfile, file_size, topo_str,
-           act_name((Activation)africa.activation), theme, layout);
+           "%s theme, %s layout%s\n", outfile, file_size, topo_str,
+           act_name((Activation)africa.activation), theme, layout,
+           qa_mode ? ", QA mode (word answers)" : "");
 }
 
 /* ------------------------------------------------------------------ */

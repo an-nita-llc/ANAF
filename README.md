@@ -20,7 +20,7 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **Unbounded Context, Constant Memory** — `stream Africa` pushes files of any length through a fixed-size recurrent state: 1,000,000+ steps in seconds, O(1) RAM.
 - **The Language Builds the Website** — `export_web` bakes Africa's trained weights into one static HTML file with a live in-browser playground: host it anywhere, even GitHub Pages.
 - **It Talks Back** — `chat Africa` opens an interactive conversation in your terminal, and `export_web ... layout="chat"` ships that same conversation to the web: bubbles, turn-by-turn input, and recurrent memory running entirely in the visitor's browser.
-- **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base, with an honest confidence floor and held-out-tested generalization (10/10 unseen phrasings).
+- **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base, with an honest confidence floor and held-out-tested generalization (10/10 unseen phrasings) — and `web/qa.anaf` ships the same Q&A to a webpage where visitors ask in words.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
 - **Fully Transparent** — every weight and every learning rule is visible. No black boxes.
@@ -69,10 +69,10 @@ Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.a
 And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
 
 ```text
-[Africa] streamed 81951 steps from 'lang/src/anaf.c': recent loss=0.014868 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+[Africa] streamed 87032 steps from 'lang/src/anaf.c': recent loss=0.014866 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
 ```
 
-Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles.
+Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles. (The step count grows with the engine itself — the demo streams the interpreter's own source, so it changes whenever the engine does.)
 
 ### The landing page is built by the language itself (v0.4; chat + design system in v0.5)
 
@@ -130,7 +130,9 @@ The engine now understands **words**. `tools/build_qa_dataset.ps1` compiles a cu
 [africa] i do not know that yet -- ask about the capital flag language independence currency rivers mountains desert or say hello
 ```
 
-**Honest boundaries:** Africa answers from the knowledge base it trained on. Questions it can't match confidently (below a 30% floor) get the honest fallback instead of a guess — and unknown words get a helpful hint. `tools/test_qa.ps1` measures **held-out accuracy on 10 unseen phrasings: 10/10**, including the fallback case. To teach Africa more, edit `$KB` in the builder and re-run it. (Open-ended generated answers are the v0.7 frontier: character tokenizer + generation.)
+**Honest boundaries:** Africa answers from the knowledge base it trained on. Questions it can't match confidently (below a 30% floor) get the honest fallback instead of a guess — and unknown words get a helpful hint. `tools/test_qa.ps1` measures **held-out accuracy on 10 unseen phrasings: 10/10**, including the fallback case. To teach Africa more, edit `$KB` in the builder and re-run it.
+
+**In the browser (v0.7):** [`web/qa.anaf`](web/qa.anaf) exports the same Q&A as a webpage — [an-nita-llc.github.io/ANAF/qa.html](https://an-nita-llc.github.io/ANAF/qa.html), emerald theme. `export_web` detects the loaded vocabulary and embeds the word table, the answers, and a JavaScript tokenizer: visitors ask questions in words and get the same confident answers behind the same honest 30% floor — all client-side, answer texts double-escaped against injection. The numbers chat on the landing page now points to it whenever you type letters. Node-verified: capital → 99%, boiling point → fallback, unknown words → hint.
 
 ## Quickstart
 
@@ -206,7 +208,7 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `chat Africa` | Interactive stdin/stdout conversation; the recurrent state carries memory across turns. |
 | `load_vocab "<file>"` | Loads word/answer tables for `qa Africa` (word-level Q&A). |
 | `qa Africa` | Interactive word-level question answering with confidence + honest fallback. |
-| `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: chat or card playground, 4 built-in themes + accent color, responsive design, optional labels. |
+| `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: chat or card playground, 4 themes + accent, responsive design; auto Q&A mode when a vocabulary is loaded. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
@@ -257,10 +259,12 @@ anaf/
 │       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── web/
 │   ├── landing.anaf               # Generates the landing page (trains + exports)
-│   └── iris.anaf                  # Generates the Iris demo page
+│   ├── iris.anaf                  # Generates the Iris demo page
+│   └── qa.anaf                    # Generates the word Q&A page
 ├── docs/
 │   ├── index.html                 # Generated landing page (GitHub Pages artifact)
-│   └── iris.html                  # Generated Iris demo page
+│   ├── iris.html                  # Generated Iris demo page
+│   └── qa.html                    # Generated word Q&A page
 ├── tools/
 │   ├── fetch_data.ps1             # Public dataset pipeline (fetch / clean / normalize)
 │   ├── build_qa_dataset.ps1       # Builds the word Q&A knowledge base
@@ -283,11 +287,12 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 5. Trains a deep two-hidden-layer ReLU network on Iris and **asserts confidence**
 6. Streams the interpreter's own source through the recurrent state and **asserts the loss beats the uniform-byte baseline**
 7. Exports the landing chat page and the Iris demo page, **asserting the conversation UI, recurrent-weight export, theme cycle, and labels are present**
-8. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
-9. Runs a piped `chat Africa` conversation and **asserts Africa responds**
-10. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
-11. Verifies the saved brain loads and answers correctly in a fresh process
-12. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
+8. Exports the word Q&A page and **asserts the embedded vocabulary, answers, and question UI**
+9. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
+10. Runs a piped `chat Africa` conversation and **asserts Africa responds**
+11. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
+12. Verifies the saved brain loads and answers correctly in a fresh process
+13. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
 
 ## Branch Model
 
@@ -303,7 +308,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.4** — `export_web`: the language builds its own landing page — trained weights baked into one static HTML file with a live in-browser playground.
 - [x] **v0.5 (part 1)** — `chat Africa` conversational I/O with recurrent memory (terminal + **in-browser chat interface**); design system in the language (4 themes, accent colors, layouts, responsive CSS, labeled inputs/outputs); real-data pipeline (Monrovia weather via Open-Meteo + Liberia indicators via World Bank, normalized, license-documented).
 - [x] **v0.6** — Word-level question answering: `load_vocab` + `qa Africa` neural retrieval over a curated Liberia/Africa knowledge base, confidence-floor honest fallback, held-out-tested generalization (10/10); dataset builder + evaluator tooling.
-- [ ] **v0.7** — Character-level tokenizer + answer generation (open-ended text); GRU-style cells; mini-batching and learning-rate decay; web Q&A mode.
+- [x] **v0.7 (part 1)** — Web Q&A mode: `export_web` detects a loaded vocabulary and exports a word-answering chat page (`docs/qa.html`); the numbers chat hints to it on letters; answer texts are double-escaped (JS literal + runtime HTML).
+- [ ] **v0.7 (part 2)** — Generation: open-ended answers via a character-level model + sampling; GRU-style cells; mini-batching and learning-rate decay. Design note: one-hot tensors inflate ~35× (the 4096-element cap fits only ~117 characters), so real generation needs an embedding layer — that design lands first.
 - [ ] **v0.6** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.7** — Self-hosting: rewrite the interpreter in annita_africa itself.
 

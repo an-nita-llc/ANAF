@@ -109,7 +109,7 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 | XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000262; predictions 0.0154 / 0.9840 / 0.9844 / 0.0176 |
 | Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0141; confidences 0.9965 / 1.0000 / 0.9998 |
 | Iris deep | `[4 -> 16 -> 8 -> 3]` relu | 150 CSV rows | loss 0.0134; **all three test flowers at 1.0000** (lr 0.03, 10k epochs) |
-| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~80 KB) | 81,951 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
+| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~85 KB) | 87,032 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
 | Chat demo | `[1 -> 12 -> 1]` sigmoid | 64-step cyclic sine, stateful | loss 0.0016; interactive stdin conversation with cross-turn memory |
 | Weather | `[1 -> 16 -> 1]` sigmoid | 365 real Monrovia day-pairs (Open-Meteo, CC-BY 4.0) | loss **0.0131** vs 0.0586 mean-prediction baseline — 4.5× better than chance on real African weather data |
 | Word Q&A | `[62 -> 48 -> 14]` sigmoid | 49 generated rows (multi-hot questions, one-hot answers) | loss 0.000179; **held-out accuracy 10/10**; 30% confidence floor → honest fallback |

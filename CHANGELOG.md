@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.7 (part 1: words on the web)
+
+### Added
+
+- **Web Q&A mode** — `export_web` auto-detects a loaded vocabulary (`load_vocab`) and exports a word-answering chat page: VOCAB + ANSWERS embedded, JS tokenizer (letters → ids → multi-hot), stateless forward pass, argmax answer with confidence, 30% floor → fallback, unknown-word hint. QA requires `layout="chat"` (enforced with a clear error).
+- **`web/qa.anaf` → `docs/qa.html`** — emerald-themed Q&A page; Node-verified: capital → 99% monrovia, mountain → kilimanjaro, boiling point → honest fallback, unknown words → hint.
+- **Numbers-chat letters hint** — the landing chat points to `qa.html` when a visitor types letters.
+- **`js_escape()`** — answer texts pass strict JS-literal escaping (backslash, quotes, `\uXXXX` for `< > &`) plus runtime HTML escaping: no injection path from vocab files.
+- **CI**: qa.html export gate (13 gates total).
+
+### Changed
+
+- Version banner 0.7; chat JS helpers (`escH`, `addMsg`) moved to the shared block emitted for all chat pages.
+
 ## [Unreleased] — v0.6 (words: Africa answers questions)
 
 ### Added

@@ -101,6 +101,15 @@ function forward(x){
   }
   return a;
 }
+function escH(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function addMsg(cls,html){
+  const log=document.getElementById('chatLog');
+  const d=document.createElement('div');
+  d.className='msg '+cls;
+  d.innerHTML=html;
+  log.appendChild(d);
+  log.scrollTop=log.scrollHeight;
+}
 let state=new Array(HH[0].length).fill(0);
 function forwardChat(x){
   let a=x;
@@ -117,7 +126,6 @@ function forwardChat(x){
   }
   return a;
 }
-function escH(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function answerHTML(y){
   if(y.length===1) return y[0].toFixed(4);
   let h='<div class="bars">';
@@ -127,14 +135,6 @@ function answerHTML(y){
     h+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
   }
   return h+'</div>';
-}
-function addMsg(cls,html){
-  const log=document.getElementById('chatLog');
-  const d=document.createElement('div');
-  d.className='msg '+cls;
-  d.innerHTML=html;
-  log.appendChild(d);
-  log.scrollTop=log.scrollHeight;
 }
 function sendTurn(){
   const inp=document.getElementById('chatInput');
@@ -149,7 +149,8 @@ function sendTurn(){
     xs.push(v);
   }
   if(!ok||xs.length!==TOPO[0]){
-    addMsg('africa',"I need exactly "+TOPO[0]+" number(s), comma-separated.");
+    const hasLetters=/[a-zA-Z]/.test(raw);
+    addMsg('africa', hasLetters ? "I only understand numbers here -- for words and questions, open <a href='qa.html'>qa.html</a>." : "I need exactly "+TOPO[0]+" number(s), comma-separated.");
     inp.value='';
     return;
   }

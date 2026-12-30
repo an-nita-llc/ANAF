@@ -63,6 +63,14 @@ jobs:
           test -s docs/iris.html
           grep -q "setosa" docs/iris.html
 
+      - name: Word Q&A page exports (v0.7)
+        run: |
+          ./anaf web/qa.anaf | tee qa_web_out.txt
+          test -s docs/qa.html
+          grep -q "const VOCAB" docs/qa.html
+          grep -q "const ANSWERS" docs/qa.html
+          grep -q "Ask Africa questions live" docs/qa.html
+
       - name: Real-data weather model beats baseline (v0.5)
         run: |
           ./anaf africa/models/weather/predict_temp.anaf | tee weather_out.txt
