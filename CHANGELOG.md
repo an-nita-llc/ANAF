@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
-## [Unreleased] — v0.2 + v0.3 + v0.4 (on `dev/lang`)
+## [v0.4.0] — 2026-12-30 — first public release (includes v0.1 through v0.4)
 
 ### Added
 

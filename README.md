@@ -2,7 +2,7 @@
 
 **An ultra-lightweight, AI-native programming language and standalone neural engine, built from scratch in C — zero dependencies, zero GPUs, zero cloud.**
 
-![CI](https://github.com/an-nita-llc/anaf/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/an-nita-llc/ANAF/actions/workflows/ci.yml/badge.svg)
 
 This monorepo hosts two tightly-coupled but cleanly separated projects under strict folder boundaries:
 
@@ -80,7 +80,7 @@ Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seco
 anaf web\landing.anaf        # writes docs/index.html -- 4.6 KB, zero dependencies
 ```
 
-The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.01 / 0.98 / 0.98 / 0.02). Once published, the page lives at `https://an-nita-llc.github.io/anaf/` (GitHub Pages serving `docs/` from `main`).
+The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.01 / 0.98 / 0.98 / 0.02). The page lives at `https://an-nita-llc.github.io/ANAF/` (GitHub Pages serving `docs/` from `main`).
 
 ## Quickstart
 
