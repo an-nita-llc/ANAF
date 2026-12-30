@@ -29,13 +29,13 @@ XOR is the classic problem a single-layer perceptron *cannot* solve. Africa solv
 
 ```text
 [Africa] initialized [2 -> 4 -> 1] (sigmoid, recurrent state ready)
-[Africa] epoch 1000/10000  loss=0.031505
-[Africa] epoch 5000/10000  loss=0.000643
-[Africa] epoch 10000/10000  loss=0.000251
-[Africa -> p0] 0.0091      <- expected ~0.0
-[Africa -> p1] 0.9853      <- expected ~1.0
-[Africa -> p2] 0.9854      <- expected ~1.0
-[Africa -> p3] 0.0221      <- expected ~0.0
+[Africa] epoch 1000/10000  loss=0.043226
+[Africa] epoch 5000/10000  loss=0.000630
+[Africa] epoch 10000/10000  loss=0.000262
+[Africa -> p0] 0.0154      <- expected ~0.0
+[Africa -> p1] 0.9840      <- expected ~1.0
+[Africa -> p2] 0.9844      <- expected ~1.0
+[Africa -> p3] 0.0176      <- expected ~0.0
 [Africa] saved weights to 'africa_xor.bin' (199728 bytes)
 ```
 
@@ -48,10 +48,10 @@ Actual output from `africa/models/iris/train.anaf` — 150 samples of the Fisher
 ```text
 [anaf] skipped header row in 'africa/datasets/iris_onehot.csv'
 [anaf] loaded 150 samples from 'africa/datasets/iris_onehot.csv': 4 input col(s) -> 'inputs', 3 target col(s) -> 'targets'
-[Africa] epoch 5000/5000  loss=0.013912
-[Africa -> setosa] [0.9955, 0.0091, 0.0000]
-[Africa -> versicolor] [0.0046, 1.0000, 0.0000]
-[Africa -> virginica] [0.0004, 0.0124, 0.9934]
+[Africa] epoch 5000/5000  loss=0.014109
+[Africa -> setosa] [0.9965, 0.0077, 0.0000]
+[Africa -> versicolor] [0.0040, 1.0000, 0.0000]
+[Africa -> virginica] [0.0003, 0.0003, 0.9998]
 ```
 
 ### Deep networks and 1M-step streaming (v0.3)
@@ -60,14 +60,14 @@ Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.a
 
 ```text
 [Africa -> setosa] [1.0000, 0.0000, 0.0000]
-[Africa -> versicolor] [0.0017, 1.0000, 0.0000]
+[Africa -> versicolor] [0.0000, 1.0000, 0.0000]
 [Africa -> virginica] [0.0000, 0.0000, 1.0000]
 ```
 
 And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
 
 ```text
-[Africa] streamed 53680 steps from 'lang/src/anaf.c': recent loss=0.014942 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+[Africa] streamed 55794 steps from 'lang/src/anaf.c': recent loss=0.014901 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
 ```
 
 Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles.
@@ -80,7 +80,7 @@ Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seco
 anaf web\landing.anaf        # writes docs/index.html -- 4.6 KB, zero dependencies
 ```
 
-The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.01 / 0.98 / 0.98 / 0.02). The page lives at `https://an-nita-llc.github.io/ANAF/` (GitHub Pages serving `docs/` from `main`).
+The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.02 / 0.98 / 0.98 / 0.02). The page lives at `https://an-nita-llc.github.io/ANAF/` (GitHub Pages serving `docs/` from `main`).
 
 ## Quickstart
 

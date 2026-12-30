@@ -30,7 +30,7 @@ Maximum static brain: 5×64×64 + 64×64 weights + biases + state ≈ **195 KB**
 
 All three derivatives are expressible from the post-activation value alone, so the engine stores no pre-activations.
 
-> **Dying ReLU warning (learned the hard way):** with unnormalized inputs, `lr = 0.2` collapsed a `[4 -> 8 -> 4 -> 3]` relu net on Iris to the mean-prediction floor (loss frozen at 0.3276) — hidden units died and gradients stopped. `lr = 0.05` converges cleanly. Keep relu learning rates conservative, or normalize your data.
+> **Dying ReLU warning (learned the hard way, twice):** with unnormalized inputs, `lr = 0.2` collapsed a `[4 -> 8 -> 4 -> 3]` relu net on Iris to the mean-prediction floor (loss frozen at 0.3276) — hidden units died and gradients stopped. Later, a different-but-equally-valid random initialization stranded the same narrow configuration in a partial-collapse basin on another platform (loss stuck ~0.68). The robust fix is structural, not seed-lottery: **wide layers** (the shipped model uses `[4 -> 16 -> 8 -> 3]`), a **gentle lr** (0.03), and enough epochs. Keep relu learning rates conservative, or normalize your data.
 
 ## 3. Forward Pass
 
@@ -92,7 +92,7 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 
 ## 7. Determinism and Initialization
 
-`init` calls `srand(42)` and seeds weights from it: uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu), recurrent weights at half scale, biases zero. The same script produces identical weights, losses, and predictions on the same platform — this is what makes the CI verification gates possible. Cross-platform identity holds only where `rand()` implementations match (Windows CRT vs glibc differ); CI gates are therefore written as tolerance ranges, not exact values.
+`init` seeds the engine's **own xorshift32 PRNG** (never libc `rand()`) with 42: uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu), recurrent weights at half scale, biases zero. Because the generator is pure integer arithmetic, the same script produces the **same weight sequence on every platform** — Windows, Linux, and macOS alike. This is what makes the CI verification gates meaningful. Residual caveat: floating-point `exp`/`tanh`/`sqrt` can differ by ~1 ULP between libm implementations, which may drift long training trajectories slightly; CI gates therefore assert tolerance bands (e.g. dominant confidence ≥ 0.9), not exact values.
 
 ## 8. Persistence Format (v3)
 
@@ -104,10 +104,10 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 
 | Model | Topology / activation | Data | Result |
 | :--- | :--- | :--- | :--- |
-| XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000251; predictions 0.0091 / 0.9853 / 0.9854 / 0.0221 |
-| Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0139; confidences 0.9955 / 1.0000 / 0.9934 |
-| Iris deep | `[4 -> 8 -> 4 -> 3]` relu | 150 CSV rows | loss 0.0177; **all three test flowers at 1.0000** (lr 0.05) |
-| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~53 KB) | 53,680 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
+| XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000262; predictions 0.0154 / 0.9840 / 0.9844 / 0.0176 |
+| Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0141; confidences 0.9965 / 1.0000 / 0.9998 |
+| Iris deep | `[4 -> 16 -> 8 -> 3]` relu | 150 CSV rows | loss 0.0134; **all three test flowers at 1.0000** (lr 0.03, 10k epochs) |
+| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~54 KB) | 55,794 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
 | Stream (1M) | `[1 -> 32 -> 1]` sigmoid | 2.1 MB file | 1,000,000 steps in 2.3 s; state: 32 doubles; O(1) RAM |
 
 ## 10. Known Limitations (v0.3)

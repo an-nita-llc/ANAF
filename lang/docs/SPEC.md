@@ -155,7 +155,7 @@ These invariants are the language's security model. Contributions that break the
 3. **Strict number parsing.** Tokens must be fully consumed by `strtod`; partial matches are rejected.
 4. **Untrusted files are validated.** `load` checks magic, version, and every field of a brain file before use; `load_csv` strictly validates every CSV field and enforces column/row/tensor limits; `stream` enforces step caps and topology requirements.
 5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` / `stream` / `load_csv` targets.
-6. **Deterministic.** With the fixed seed, the same script on the same platform produces byte-identical results.
+6. **Deterministic.** The engine seeds its own xorshift32 PRNG (never libc `rand()`): the same script produces the same weights, losses, and predictions on every platform (IEEE-754 libm ULP drift aside).
 
 ## 7. Brain File Format (v3)
 

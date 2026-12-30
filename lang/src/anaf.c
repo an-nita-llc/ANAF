@@ -215,6 +215,26 @@ static const char* act_name(Activation a) {
 /*  Africa's neural engine                                              */
 /* ------------------------------------------------------------------ */
 
+/* Portable deterministic PRNG (xorshift32).
+ *
+ * We deliberately use our own generator instead of libc's rand():
+ * the same script then produces byte-identical weights, losses, and
+ * predictions on EVERY platform (Windows/Linux/macOS, any libc).
+ * Reproducible research and the CI verification gates depend on it. */
+static unsigned int rng_state = 42u;
+
+static void rng_seed(unsigned int s) {
+    rng_state = s;
+    if (rng_state == 0u) rng_state = 1u;  /* xorshift must never be 0 */
+}
+
+static double rng_uniform(void) {
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return (double)rng_state / 4294967296.0;  /* [0, 1) */
+}
+
 /* Forward pass through the whole network.
  * act_buf[0] = input; act_buf[t+1] = activations of layer t+1.
  * The output layer (act_buf[n_dims-1]) is always sigmoid.
@@ -320,7 +340,7 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
         if (dims[i] < 1 || dims[i] > MAX_DIM)
             fail(line_num, "layer size out of range (max 64 neurons per layer)");
 
-    srand(42);  /* deterministic weights: reproducible runs */
+    rng_seed(42u);  /* deterministic weights: identical on every platform */
     memset(&africa, 0, sizeof(AfricaBrain));
     last_loss = -1.0;
 
@@ -343,7 +363,7 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
                      : 1.0 / sqrt((double)fan);
         for (int i = 0; i < fan; i++)
             for (int j = 0; j < dims[t + 1]; j++)
-                africa.w[t][i][j] = (((double)rand() / RAND_MAX) * 2.0 - 1.0) * scale;
+                africa.w[t][i][j] = (rng_uniform() * 2.0 - 1.0) * scale;
     }
 
     /* Recurrent weights (hidden layer 1 <-> itself), scaled smaller
@@ -355,7 +375,7 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
                               : 1.0 / sqrt((double)fan));
         for (int p = 0; p < fan; p++)
             for (int j = 0; j < fan; j++)
-                africa.w_hh[p][j] = (((double)rand() / RAND_MAX) * 2.0 - 1.0) * scale;
+                africa.w_hh[p][j] = (rng_uniform() * 2.0 - 1.0) * scale;
     }
 
     /* Print the topology */

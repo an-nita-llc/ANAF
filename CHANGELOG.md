@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.4.1 (post-release portability fixes)
+
+### Changed
+
+- **Portable PRNG**: the engine now uses its own xorshift32 generator instead of libc `rand()` — weight initialization (and therefore training) is now identical on every platform. Found by CI: glibc's `rand()` stranded the deep-ReLU Iris model in a collapse basin that MinGW's `rand()` never hit.
+- **Robust deep-ReLU model**: `iris_relu` resized to `[4 -> 16 -> 8 -> 3]`, lr 0.03, 10k epochs — converges to loss 0.0134 with all three test flowers at 1.0000 confidence on any platform.
+- CI compile step links `-lm` (required on Linux; was missing — the first CI run caught it).
+- Docs: all verified-output numbers refreshed; determinism sections rewritten (SPEC §6, ARCHITECTURE §7).
+
+### Verified
+
+- Full suite re-run locally on the portable PRNG: XOR (loss 0.000262), Iris sigmoid (0.0141), Iris deep ReLU (0.0134; 1.0000 × 3 flowers), stream learn (55,794 steps, EMA 0.0149 vs 0.0840 baseline), landing-page export.
+
 ## [v0.4.0] — 2026-12-30 — first public release (includes v0.1 through v0.4)
 
 ### Added
