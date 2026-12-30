@@ -2,7 +2,7 @@
 
 **An ultra-lightweight, AI-native programming language and standalone neural engine, built from scratch in C — zero dependencies, zero GPUs, zero cloud.**
 
-![CI](https://github.com/an-nita-llc/annita-africa/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/an-nita-llc/anaf/actions/workflows/ci.yml/badge.svg)
 
 This monorepo hosts two tightly-coupled but cleanly separated projects under strict folder boundaries:
 
@@ -38,6 +38,19 @@ XOR is the classic problem a single-layer perceptron *cannot* solve. Africa solv
 ```
 
 `africa/models/xor/verify.anaf` then proves the brain persists: a fresh process loads the saved weights and answers correctly with zero training.
+
+### And on real-world data: Iris flower classification (v0.2)
+
+Actual output from `africa/models/iris/train.anaf` — 150 samples of the Fisher Iris dataset loaded from CSV:
+
+```text
+[anaf] skipped header row in 'africa/datasets/iris_onehot.csv'
+[anaf] loaded 150 samples from 'africa/datasets/iris_onehot.csv': 4 input col(s) -> 'inputs', 3 target col(s) -> 'targets'
+[Africa] epoch 5000/5000  loss=0.014761
+[Africa -> setosa] [0.9956, 0.0059, 0.0000]
+[Africa -> versicolor] [0.0044, 0.9999, 0.0000]
+[Africa -> virginica] [0.0002, 0.0028, 0.9986]
+```
 
 ## Quickstart
 
@@ -93,7 +106,7 @@ speak p3
 save Africa "africa_xor.bin"
 ```
 
-## Language Reference (v0.1)
+## Language Reference (v0.2)
 
 One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md`](lang/docs/SPEC.md).
 
@@ -107,13 +120,14 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `speak <var>` | Prints a scalar or tensor to stdout. |
 | `save Africa "<file>"` | Serializes Africa's weights to a binary file. |
 | `load Africa "<file>"` | Loads and validates a previously saved brain. |
+| `load_csv <X>, <Y> "<file>" <n>` | Loads a numeric CSV: first `n` columns → X tensor, remaining → Y tensor. Header row auto-detected. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
 ## Repository Layout
 
 ```text
-annita-africa/
+anaf/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                 # Automated build + AI verification on every push
@@ -123,15 +137,21 @@ annita-africa/
 │   ├── tests/
 │   │   ├── bounds_check.anaf      # Language & memory safety stress test
 │   │   ├── invalid_dimension.anaf # Must-fail: dimensions exceed static limits
-│   │   └── invalid_tensor.anaf    # Must-fail: non-numeric tensor element
+│   │   ├── invalid_tensor.anaf    # Must-fail: non-numeric tensor element
+│   │   ├── invalid_csv.anaf       # Must-fail: non-numeric CSV field
+│   │   └── bad_data.csv           # Malformed CSV used by invalid_csv.anaf
 │   └── docs/
-│       └── SPEC.md                # Formal v0.1 Language Specification
+│       └── SPEC.md                # Formal v0.2 Language Specification
 ├── africa/                        # PROJECT 2: The Africa AI Engine (built with .anaf)
 │   ├── models/
-│   │   └── xor/
-│   │       ├── train.anaf         # XOR training pipeline
-│   │       └── verify.anaf        # Persistence & inference test
-│   ├── datasets/                  # Ready for v0.2 CSV datasets
+│   │   ├── xor/
+│   │   │   ├── train.anaf         # XOR training pipeline
+│   │   │   └── verify.anaf        # Persistence & inference test
+│   │   └── iris/
+│   │       └── train.anaf         # Real-world 3-class classification from CSV
+│   ├── datasets/
+│   │   ├── iris.csv               # Fisher Iris (raw, with species label)
+│   │   └── iris_onehot.csv        # Iris with one-hot-encoded targets
 │   └── docs/
 │       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── .gitignore
@@ -148,8 +168,9 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 1. Compiles `lang/src/anaf.c` with strict `-Wall -Wextra`
 2. Runs the language stress test (multi-row tensors)
 3. Trains Africa on XOR and **asserts the learned values** (convergence gate)
-4. Verifies the saved brain loads and answers correctly in a fresh process
-5. Confirms malformed scripts are rejected safely with exit code 1
+4. Trains Africa on the real Iris CSV dataset and **asserts classification confidence**
+5. Verifies the saved brain loads and answers correctly in a fresh process
+6. Confirms malformed scripts and malformed CSVs are rejected safely with exit code 1
 
 ## Branch Model
 
@@ -160,8 +181,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 ## Roadmap
 
 - [x] **v0.1** — Standalone C interpreter, static arena memory, two-layer MLP with backpropagation, binary weight persistence (`save`/`load`), CI verification gate.
-- [ ] **v0.2** — CSV dataset loader (`load_csv`) for real-world tabular datasets; configurable activations (`relu`, `tanh`).
-- [ ] **v0.3** — Multi-hidden-layer architectures; versioned, portable brain file format.
+- [x] **v0.2** — CSV dataset loader (`load_csv`) with header detection and strict validation; Iris classification on real data.
+- [ ] **v0.3** — Configurable activations (`relu`, `tanh`); multi-hidden-layer architectures; versioned, portable brain file format.
 - [ ] **v0.4** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.5** — Self-hosting: rewrite the interpreter in annita_africa itself.
 

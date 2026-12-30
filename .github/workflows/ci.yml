@@ -26,6 +26,13 @@ jobs:
           grep -E "p2\] 0\.9" train_out.txt
           grep -E "p3\] 0\.0" train_out.txt
 
+      - name: Africa learns from a real CSV dataset (Iris)
+        run: |
+          ./anaf africa/models/iris/train.anaf | tee iris_out.txt
+          grep -E "setosa\] \[0\.9" iris_out.txt
+          grep -E "versicolor\] \[[^]]*, (0\.9|1\.0)" iris_out.txt
+          grep -E "virginica\] \[[^]]*, [^]]*, (0\.9|1\.0)" iris_out.txt
+
       - name: Trained brain persists across processes
         run: |
           ./anaf africa/models/xor/verify.anaf | tee verify_out.txt
@@ -36,3 +43,4 @@ jobs:
         run: |
           ./anaf lang/tests/invalid_dimension.anaf && exit 1 || true
           ./anaf lang/tests/invalid_tensor.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_csv.anaf && exit 1 || true

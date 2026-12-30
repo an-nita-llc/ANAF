@@ -23,7 +23,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.1"
+#define ANAF_VERSION "0.2"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64     /* max named variables              */
@@ -33,6 +33,7 @@
 #define MAX_HID       32     /* max hidden neurons               */
 #define MAX_OUT       16     /* max network output neurons       */
 #define MAX_LINE      512    /* max source line length           */
+#define MAX_CSV_COLS  64     /* max columns per CSV row          */
 
 typedef struct {
     char   name[MAX_NAME];
@@ -86,11 +87,20 @@ static void trim(char* s) {
     memmove(s, p, (size_t)l + 1);
 }
 
-static double parse_number_strict(const char* text, int line_num) {
+/* Non-exiting number parse: returns 1 on success, 0 on failure. */
+static int try_parse_number(const char* text, double* out) {
     char* endp = NULL;
     double val = strtod(text, &endp);
     while (endp != NULL && isspace((unsigned char)*endp)) endp++;
     if (endp == NULL || *endp != '\0')
+        return 0;
+    *out = val;
+    return 1;
+}
+
+static double parse_number_strict(const char* text, int line_num) {
+    double val;
+    if (!try_parse_number(text, &val))
         fail(line_num, "expected a number");
     return val;
 }
@@ -263,6 +273,162 @@ static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr, int 
 
     printf("[Africa] training complete: %d samples, %d epochs, lr=%.3f\n",
            samples, epochs, lr);
+}
+
+/* ------------------------------------------------------------------ */
+/*  CSV dataset loading                                                  */
+/*                                                                      */
+/*  load_csv <X>, <Y> "<file>" <num_input_cols>                         */
+/*                                                                      */
+/*  Reads a plain numeric CSV: one sample per row, the first            */
+/*  <num_input_cols> columns become the flat-packed X tensor, the       */
+/*  remaining columns become the flat-packed Y tensor. Blank lines are  */
+/*  skipped. If the first non-empty row contains non-numeric fields it  */
+/*  is treated as a header and skipped. Every field is strictly         */
+/*  validated; every row must have the same column count; the static    */
+/*  tensor limits are enforced.                                         */
+/* ------------------------------------------------------------------ */
+
+static void load_csv_cmd(char* line, int line_num) {
+    char* p = line + 9; /* skip "load_csv " */
+
+    char* comma = strchr(p, ',');
+    char* q1 = strchr(p, '"');
+    if (comma == NULL || q1 == NULL || comma > q1)
+        fail(line_num, "syntax: load_csv <inputs>, <targets> \"file.csv\" <num_input_cols>");
+
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0')
+        fail(line_num, "empty filename");
+
+    char* endp = NULL;
+    long n_in = strtol(q2 + 1, &endp, 10);
+    if (endp == q2 + 1 || n_in < 1)
+        fail(line_num, "expected number of input columns after filename");
+
+    /* Extract the X and Y variable names */
+    char x_name[MAX_NAME], y_name[MAX_NAME];
+    int xlen = (int)(comma - p);
+    if (xlen >= MAX_NAME) xlen = MAX_NAME - 1;
+    memcpy(x_name, p, (size_t)xlen);
+    x_name[xlen] = '\0';
+    trim(x_name);
+
+    char* ystart = comma + 1;
+    int ylen = (int)(q1 - ystart);
+    if (ylen <= 0)
+        fail(line_num, "empty target variable name");
+    if (ylen >= MAX_NAME) ylen = MAX_NAME - 1;
+    memcpy(y_name, ystart, (size_t)ylen);
+    y_name[ylen] = '\0';
+    trim(y_name);
+
+    if (x_name[0] == '\0')
+        fail(line_num, "empty input variable name");
+    if (y_name[0] == '\0')
+        fail(line_num, "empty target variable name");
+
+    FILE* f = fopen(filename, "r");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open CSV file '%s'", filename);
+        fail(line_num, msg);
+    }
+
+    TensorVar* X = get_or_create_var(x_name);
+    TensorVar* Y = get_or_create_var(y_name);
+    X->length = 0;
+    Y->length = 0;
+
+    double fields[MAX_CSV_COLS];
+    char buf[MAX_LINE];
+    int total_cols = -1;
+    int file_line = 0;
+    int first_data_row = 1;
+    long rows = 0;
+
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        file_line++;
+
+        /* Strip trailing newline / carriage return */
+        char* nl = strpbrk(buf, "\r\n");
+        if (nl != NULL) *nl = '\0';
+
+        char work[MAX_LINE];
+        strcpy(work, buf);
+
+        int nf = 0;
+        int bad = 0;
+        char* tok = strtok(work, ",");
+        while (tok != NULL) {
+            trim(tok);
+            if (*tok != '\0') {
+                if (nf >= MAX_CSV_COLS) {
+                    fclose(f);
+                    fail(line_num, "CSV row has too many columns (max 64)");
+                }
+                if (!try_parse_number(tok, &fields[nf])) bad = 1;
+                nf++;
+            }
+            tok = strtok(NULL, ",");
+        }
+        if (nf == 0) continue; /* skip blank lines */
+
+        /* First non-empty row with non-numeric fields = header */
+        if (bad && first_data_row) {
+            printf("[anaf] skipped header row in '%s'\n", filename);
+            first_data_row = 0;
+            continue;
+        }
+        first_data_row = 0;
+
+        if (bad) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "non-numeric field in CSV row %d of '%s'", file_line, filename);
+            fclose(f);
+            fail(line_num, msg);
+        }
+
+        if (total_cols < 0) {
+            total_cols = nf;
+            if (total_cols <= n_in) {
+                fclose(f);
+                fail(line_num, "CSV has no target columns (check num_input_cols)");
+            }
+        } else if (nf != total_cols) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "CSV row %d has %d columns, expected %d",
+                     file_line, nf, total_cols);
+            fclose(f);
+            fail(line_num, msg);
+        }
+
+        if (X->length + (int)n_in > MAX_TENSOR ||
+            Y->length + (total_cols - (int)n_in) > MAX_TENSOR) {
+            fclose(f);
+            fail(line_num, "dataset exceeds static tensor limit (MAX_TENSOR)");
+        }
+
+        memcpy(&X->values[X->length], fields, (size_t)n_in * sizeof(double));
+        X->length += (int)n_in;
+        memcpy(&Y->values[Y->length], fields + n_in,
+               (size_t)(total_cols - (int)n_in) * sizeof(double));
+        Y->length += total_cols - (int)n_in;
+        rows++;
+    }
+    fclose(f);
+
+    if (rows == 0)
+        fail(line_num, "CSV file contained no data rows");
+
+    printf("[anaf] loaded %ld samples from '%s': %d input col(s) -> '%s', %d target col(s) -> '%s'\n",
+           rows, filename, (int)n_in, x_name, total_cols - (int)n_in, y_name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -443,6 +609,12 @@ static void execute_line(char* line, int line_num) {
         africa = loaded;
         printf("[Africa] loaded weights from '%s' [%d -> %d -> %d]\n",
                q1 + 1, africa.in_size, africa.hid_size, africa.out_size);
+        return;
+    }
+
+    /* load_csv <X>, <Y> "<file>" <num_input_cols> */
+    if (strncmp(line, "load_csv ", 9) == 0) {
+        load_csv_cmd(line, line_num);
         return;
     }
 

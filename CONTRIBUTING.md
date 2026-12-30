@@ -47,8 +47,8 @@ Create feature branches from the relevant dev branch and open pull requests agai
 
 ## Good First Issues
 
-- CSV dataset loader (`load_csv`) — v0.2
-- ReLU and tanh activations, selectable per network — v0.2/v0.3
+- ReLU and tanh activations, selectable per network — v0.3
+- Mini-batch training and learning-rate decay — v0.3
 - Multiple hidden layers — v0.3
 - Versioned brain file format with a magic header — v0.3
 - More examples: AND / OR / NOR gates, number-sequence prediction

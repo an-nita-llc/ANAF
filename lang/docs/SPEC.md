@@ -1,6 +1,6 @@
 # annita_africa Language Specification
 
-**Version:** 0.1 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
+**Version:** 0.2 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
 
 ## 1. Design Principles
 
@@ -58,6 +58,32 @@ Writes Africa's complete brain (raw struct dump, ~12.7 KB) to `<file>` in binary
 
 Reads a brain file and replaces the current Africa. The file is **validated before being trusted**: it must contain the `initialized` flag and dimension values within the static limits. On success, prints the loaded topology.
 
+### 3.8 `load_csv <X>, <Y> "<file>" <num_input_cols>`
+
+Reads a plain numeric CSV file and binds two tensors:
+
+- The first `<num_input_cols>` columns of each row are flat-packed into `<X>` (inputs).
+- The remaining columns are flat-packed into `<Y>` (targets).
+
+Rules:
+
+- Blank lines are skipped.
+- If the **first non-empty row** contains non-numeric fields, it is treated as a **header** and skipped (e.g. `sepal_length,sepal_width,...`).
+- Every data row must have the same column count as the first data row.
+- Every field must pass strict number parsing; otherwise loading fails and the offending CSV line is reported.
+- At least one target column is required (`num_input_cols` < total columns).
+- Limits: max 64 columns per row; results must fit within `MAX_TENSOR` (1024 elements each).
+- Both names are created (or overwritten) in the variable arena.
+
+Example — Fisher Iris with one-hot-encoded targets, 150 samples:
+
+```text
+init Africa [4 -> 8 -> 3]
+load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+```
+
+> **Note:** `.anaf` handles numbers only. Categorical labels (e.g. species names) must be encoded numerically before loading — one-hot encoding is the standard approach for classification targets. See `africa/datasets/README.md`.
+
 ## 4. Static Memory Limits
 
 | Constant    | Value | Meaning                              |
@@ -69,6 +95,7 @@ Reads a brain file and replaces the current Africa. The file is **validated befo
 | `MAX_HID`   | 32    | hidden neurons                       |
 | `MAX_OUT`   | 16    | output neurons                       |
 | `MAX_LINE`  | 512   | source line buffer                   |
+| `MAX_CSV_COLS` | 64 | columns per CSV row                  |
 
 The interpreter's total memory is fixed at compile time (~0.55 MB of static data, dominated by the 64-variable arena). No allocator is ever invoked at runtime.
 
@@ -86,6 +113,7 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `predict` input size mismatch
 - missing or unclosed quotes in `save` / `load`
 - file that cannot be opened, corrupted/truncated brain file, or invalid brain dimensions
+- `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 
 ## 6. Security Invariants
 
@@ -94,7 +122,7 @@ These invariants are the language's security model. Contributions that break the
 1. **No dynamic allocation.** All memory is pre-allocated; no allocator is invoked at runtime.
 2. **Bounds-checked writes.** Every tensor element, name copy, and network index is range-checked against the constants above.
 3. **Strict number parsing.** Tokens must be fully consumed by `strtod`; partial matches are rejected.
-4. **Untrusted files are validated.** `load` checks every field of a brain file against static limits before use.
+4. **Untrusted files are validated.** `load` checks every field of a brain file against static limits before use; `load_csv` strictly validates every CSV field and enforces column, row, and tensor limits against untrusted data files.
 5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` targets.
 6. **Deterministic.** With the fixed seed, the same script on the same platform produces byte-identical results.
 
@@ -104,6 +132,7 @@ These invariants are the language's security model. Contributions that break the
 program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
+              | load_csv_stmt
 init_stmt   ::= "init" "Africa" "[" num "->" num "->" num "]"
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
@@ -113,6 +142,7 @@ predict_stmt::= "predict" "Africa" "(" tensor ")" "->" IDENT
 speak_stmt  ::= "speak" IDENT
 save_stmt   ::= "save" "Africa" STRING
 load_stmt   ::= "load" "Africa" STRING
+load_csv_stmt ::= "load_csv" IDENT "," IDENT STRING num
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

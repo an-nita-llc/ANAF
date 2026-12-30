@@ -1,0 +1,5 @@
+// invalid_csv.anaf -- MUST fail (used by the CI rejection test).
+// Row 4 of the CSV contains a non-numeric field; the loader must
+// reject it with the script line number and exit code 1.
+init Africa [1 -> 4 -> 1]
+load_csv ix, iy "lang/tests/bad_data.csv" 1
