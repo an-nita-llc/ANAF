@@ -1,0 +1,3 @@
+// invalid_activation.anaf -- MUST fail (used by the CI rejection test).
+// "foo" is not a valid activation keyword.
+init Africa [2 -> 4 -> 1] foo

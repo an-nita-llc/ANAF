@@ -1,12 +1,12 @@
 # annita_africa Language Specification
 
-**Version:** 0.2 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
+**Version:** 0.3 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
 
 ## 1. Design Principles
 
 1. **One command per line.** No blocks, no semicolons, no nesting. A statement never spans multiple lines.
-2. **Two value kinds only:** numbers and flat tensors. No strings (except filenames in `save`/`load`), no objects, no pointers.
-3. **Static arena memory.** Every limit is fixed at compile time; nothing is allocated or freed at runtime.
+2. **Two value kinds only:** numbers and flat tensors. No strings (except filenames in `save` / `load` / `stream` / `load_csv`), no objects, no pointers.
+3. **Static arena memory.** Every limit — including stream step counts — is fixed at compile time; nothing is allocated or freed at runtime.
 4. **Fail fast.** The first error prints `[anaf Error][Line N] <message>` to stderr and exits with code 1. The interpreter never continues after an error.
 5. **Standard C only.** The reference implementation uses `stdio.h`, `stdlib.h`, `string.h`, `math.h`, and `ctype.h` — nothing else.
 
@@ -15,48 +15,56 @@
 - **Comments:** `//` runs to the end of the line. Allowed anywhere, including after a command.
 - **Numbers:** any token fully consumed by `strtod` (e.g. `3`, `-1.5`, `2e-3`, `.5`). Partial matches like `12abc` are rejected.
 - **Identifiers:** begin with a letter or `_`, continue with letters, digits, or `_`. Maximum 63 characters (longer names are truncated).
-- **Tensors:** `[n1, n2, n3, ...]` — comma-separated numbers, maximum 1024 elements.
-- **Strings:** double-quoted; valid only as the argument of `save` / `load`.
+- **Tensors:** `[n1, n2, n3, ...]` — comma-separated numbers, maximum 4096 elements.
+- **Strings:** double-quoted; valid only as arguments of `save`, `load`, `stream`, and `load_csv`.
 - **Lines:** maximum 511 characters plus newline. Longer lines are split and will produce errors.
 - Case-sensitive. `Africa` is a literal keyword in the engine commands.
 
 ## 3. Commands
 
-### 3.1 `init Africa [in -> hid -> out]`
+### 3.1 `init Africa [d0 -> d1 -> ... -> dK] [sigmoid | relu | tanh]`
 
-Resets and allocates Africa's network: `in` inputs, one hidden layer of `hid` sigmoid neurons, `out` sigmoid outputs. All weights are randomized uniformly in `[-1, 1]` from a fixed seed (`srand(42)`), making every run reproducible.
+Resets and allocates Africa's network. The topology lists layer sizes: `d0` inputs, `d1 .. d(K-1)` hidden layers, `dK` outputs.
 
-- Limits: `1 <= in <= 32`, `1 <= hid <= 32`, `1 <= out <= 16`.
-- Re-initializing discards any previously trained weights.
+- 2 to 6 dimensions (i.e. up to **4 hidden layers**); each dimension 1..64 neurons.
+- The optional activation keyword applies to **hidden layers**; the output layer is always sigmoid (predictions live in `(0, 1)`). Default: `sigmoid`.
+- Weights are deterministic: seed 42, uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu); recurrent weights at half that scale; biases start at zero.
+- The network always carries a recurrent (Elman) state vector of `d1` doubles, ready for `stateful` commands.
+- Re-initializing discards any previously trained weights and state.
 
 ### 3.2 `data <name> = <tensor>` and `let <name> = <number | tensor>`
 
 Binds a name to a tensor or scalar in the variable arena (maximum 64 variables). Re-binding an existing name overwrites it. `data` and `let` are exact synonyms.
 
-### 3.3 `train Africa(<X>, <Y>) epochs=<N> lr=<F>`
+### 3.3 `train Africa(<X>, <Y>) epochs=<N> lr=<F> [stateful]`
 
-Trains Africa on dataset tensors `X` (inputs) and `Y` (targets).
+Trains Africa on dataset tensors `X` (inputs) and `Y` (targets) with online gradient descent (one weight update per sample), minimizing MSE.
 
-- `X.length` must be divisible by `in`; `Y.length` must be divisible by `out`; the sample counts must match. Rows are flat-packed: sample *s* of X occupies `X[s*in .. s*in+in-1]`.
-- Runs `N` epochs (N >= 1) of online gradient descent (one weight update per sample), minimizing MSE with sigmoid activation. See `africa/docs/ARCHITECTURE.md` for the mathematics.
-- `lr` must be greater than 0. Progress (epoch loss) is printed every `N/10` epochs and at the final epoch.
-- Both dataset names must already exist.
+- `X.length` must be divisible by `d0`; `Y.length` must equal `samples * dK`. Rows are flat-packed: sample *s* of X occupies `X[s*d0 .. s*d0+d0-1]`.
+- `N >= 1`, `F > 0`. Progress (epoch loss) prints every `N/10` epochs and at the final epoch.
+- **`stateful`** treats the rows as one sequence in file order: the recurrent state carries across samples and is reset at the start of every epoch. Requires at least one hidden layer.
+- Hidden-layer activation follows the `init` keyword; the gradient path for recurrent weights uses truncated backpropagation-through-time (see `africa/docs/ARCHITECTURE.md`).
 
-### 3.4 `predict Africa([v1, ...]) -> <name>`
+### 3.4 `predict Africa([v1, ...]) -> <name> [stateful]`
 
-Runs a forward pass on the input tensor and binds the result (a tensor of `out` values in `(0, 1)`) to `<name>`. The input length must equal `in`. Africa must be initialized (or a brain loaded) first.
+Runs a forward pass on the input tensor and binds the result (a tensor of `dK` values in `(0, 1)`) to `<name>`. The input length must equal `d0`.
 
-### 3.5 `speak <name>`
+- **`stateful`** feeds the current recurrent state into the first hidden layer and advances the state with this step's hidden activation. Requires at least one hidden layer.
+- Africa must be initialized (or a brain loaded) first.
+
+### 3.5 `speak <name> [max=N]`
 
 Prints the variable: a scalar as `%.4f`, a tensor as `[a, b, c]`. Output is prefixed with `[Africa -> name] `.
 
+- **`max=N`** (`N >= 1`) caps the output budget: only the first `N` elements print; a truncated tensor ends with `, ...`. This is the language-level guard against verbose output.
+
 ### 3.6 `save Africa "<file>"`
 
-Writes Africa's complete brain (raw struct dump, ~12.7 KB) to `<file>` in binary. Requires an initialized brain.
+Writes Africa's complete brain (versioned struct dump, ~195 KB — see §7) to `<file>` in binary. Requires an initialized brain.
 
 ### 3.7 `load Africa "<file>"`
 
-Reads a brain file and replaces the current Africa. The file is **validated before being trusted**: it must contain the `initialized` flag and dimension values within the static limits. On success, prints the loaded topology.
+Reads a brain file and replaces the current Africa. The file is **validated before being trusted**: magic header, format version, `initialized` flag, and every dimension/activation field must be within spec. Files from v0.1/v0.2 are rejected with a clear migration message (retrain and re-save). On success, prints the loaded topology.
 
 ### 3.8 `load_csv <X>, <Y> "<file>" <num_input_cols>`
 
@@ -68,81 +76,106 @@ Reads a plain numeric CSV file and binds two tensors:
 Rules:
 
 - Blank lines are skipped.
-- If the **first non-empty row** contains non-numeric fields, it is treated as a **header** and skipped (e.g. `sepal_length,sepal_width,...`).
+- If the **first non-empty row** contains non-numeric fields, it is treated as a **header** and skipped.
 - Every data row must have the same column count as the first data row.
 - Every field must pass strict number parsing; otherwise loading fails and the offending CSV line is reported.
 - At least one target column is required (`num_input_cols` < total columns).
-- Limits: max 64 columns per row; results must fit within `MAX_TENSOR` (1024 elements each).
-- Both names are created (or overwritten) in the variable arena.
+- Limits: max 64 columns per row; results must fit within `MAX_TENSOR` (4096 elements each).
 
-Example — Fisher Iris with one-hot-encoded targets, 150 samples:
+> **Note:** `.anaf` handles numbers only. Categorical labels (e.g. species names) must be encoded numerically before loading — one-hot encoding is the standard approach. See `africa/datasets/README.md`.
 
-```text
-init Africa [4 -> 8 -> 3]
-load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
-```
+### 3.9 `stream Africa "<file>" [steps=N] [lr=F] [learn]`
 
-> **Note:** `.anaf` handles numbers only. Categorical labels (e.g. species names) must be encoded numerically before loading — one-hot encoding is the standard approach for classification targets. See `africa/datasets/README.md`.
+Streams a file through Africa's fixed-size recurrent state in **O(1) RAM**: the file is consumed through a 4 KB rolling buffer and the state is a constant-size vector, regardless of file size or step count.
+
+- One byte per step, normalized to `[0, 1]`. Requires exactly one input (`init Africa [1 -> ...]`) and at least one hidden layer.
+- `steps=N` (default 1,000,000; hard cap 100,000,000): maximum prediction steps. Streaming ends early at end-of-file.
+- `lr=F` (default 0.05): learning rate, used only with `learn`.
+- **`learn`** trains next-step prediction with truncated backpropagation-through-time at every step (requires exactly one output). Without `learn`, the command is a read-only forward pass.
+- Progress prints every `steps/10`; completion prints the step count and (for `learn`) the recent loss as an exponential moving average, with the uniform-byte baseline (0.0840) for comparison.
+
+### 3.10 `reset Africa`
+
+Zeros the recurrent state vector. Use to start a fresh context session without re-initializing the network.
 
 ## 4. Static Memory Limits
 
-| Constant    | Value | Meaning                              |
-| :---------- | :---- | :----------------------------------- |
-| `MAX_VARS`  | 64    | named variables                      |
-| `MAX_NAME`  | 64    | name buffer (63 chars + NUL)         |
-| `MAX_TENSOR`| 1024  | elements per tensor                  |
-| `MAX_IN`    | 32    | input neurons                        |
-| `MAX_HID`   | 32    | hidden neurons                       |
-| `MAX_OUT`   | 16    | output neurons                       |
-| `MAX_LINE`  | 512   | source line buffer                   |
-| `MAX_CSV_COLS` | 64 | columns per CSV row                  |
+| Constant    | Value   | Meaning                              |
+| :---------- | :------ | :----------------------------------- |
+| `MAX_VARS`  | 64      | named variables                      |
+| `MAX_NAME`  | 64      | name buffer (63 chars + NUL)         |
+| `MAX_TENSOR`| 4096    | elements per tensor                  |
+| `MAX_DIM`   | 64      | max neurons in any one layer         |
+| `MAX_TRANS` | 5       | max weight matrices (up to 4 hidden layers) |
+| `MAX_LINE`  | 512     | source line buffer                   |
+| `MAX_CSV_COLS` | 64   | columns per CSV row                  |
+| `MAX_STREAM`| 100,000,000 | hard cap on streamed steps       |
 
-The interpreter's total memory is fixed at compile time (~0.55 MB of static data, dominated by the 64-variable arena). No allocator is ever invoked at runtime.
+The interpreter's total memory is fixed at compile time (~2.2 MB of static data, dominated by the 64-variable arena; untouched pages cost no physical RAM). No allocator is ever invoked at runtime.
 
 ## 5. Error Handling
 
 All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source line) and exit with code 1. Detected conditions include:
 
 - unknown command
-- malformed `init` topology or out-of-range dimensions
+- malformed `init` topology, out-of-range layer sizes, or unknown activation keyword
 - missing `=`, empty identifier, or missing value in an assignment
 - non-numeric tensor element or invalid tensor syntax
 - tensor element limit or variable limit exceeded
 - dimension or sample-count mismatch between datasets and network
-- invalid `epochs` or `lr`
-- `predict` input size mismatch
-- missing or unclosed quotes in `save` / `load`
-- file that cannot be opened, corrupted/truncated brain file, or invalid brain dimensions
+- invalid `epochs`, `lr`, or unknown `train` options
+- `stateful` train/predict without a hidden layer
+- `predict` input size mismatch or unknown predict options
+- `speak` with a missing name or invalid `max=` option
+- `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
 - `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
+- `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
 
 ## 6. Security Invariants
 
 These invariants are the language's security model. Contributions that break them will be rejected.
 
 1. **No dynamic allocation.** All memory is pre-allocated; no allocator is invoked at runtime.
-2. **Bounds-checked writes.** Every tensor element, name copy, and network index is range-checked against the constants above.
+2. **Bounds-checked writes.** Every tensor element, name copy, network index, and layer size is range-checked against the constants above.
 3. **Strict number parsing.** Tokens must be fully consumed by `strtod`; partial matches are rejected.
-4. **Untrusted files are validated.** `load` checks every field of a brain file against static limits before use; `load_csv` strictly validates every CSV field and enforces column, row, and tensor limits against untrusted data files.
-5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` targets.
+4. **Untrusted files are validated.** `load` checks magic, version, and every field of a brain file before use; `load_csv` strictly validates every CSV field and enforces column/row/tensor limits; `stream` enforces step caps and topology requirements.
+5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` / `stream` / `load_csv` targets.
 6. **Deterministic.** With the fixed seed, the same script on the same platform produces byte-identical results.
 
-## 7. Grammar (Informal BNF)
+## 7. Brain File Format (v3)
+
+`save` writes the `AfricaBrain` struct verbatim (~195 KB, fixed arena dump):
+
+```text
+[magic:u32 "ANAF"][version:i32 = 3][initialized:i32][activation:i32]
+[n_dims:i32][dims:6 x i32]
+[w:5 x 64 x 64 doubles][b:5 x 64 doubles]
+[w_hh:64 x 64 doubles][state:64 doubles]
+```
+
+- `load` verifies magic, version, `initialized`, dimension ranges (1..64), and activation range before trusting the file.
+- **Portability caveat:** a raw struct dump only round-trips on the same compiler, architecture, and endianness. A portable, byte-oriented format is a roadmap item.
+- **Migration:** v0.1/v0.2 brain files are incompatible by design (the format is now versioned). Retraining and re-saving is the supported path; the loader reports the size mismatch explicitly.
+
+## 8. Grammar (Informal BNF)
 
 ```text
 program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
-              | load_csv_stmt
-init_stmt   ::= "init" "Africa" "[" num "->" num "->" num "]"
+              | load_csv_stmt | stream_stmt | reset_stmt
+init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" [ "sigmoid" | "relu" | "tanh" ]
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
 train_stmt  ::= "train" "Africa" "(" IDENT "," IDENT ")"
-                "epochs=" num "lr=" num
-predict_stmt::= "predict" "Africa" "(" tensor ")" "->" IDENT
-speak_stmt  ::= "speak" IDENT
+                "epochs=" num "lr=" num [ "stateful" ]
+predict_stmt::= "predict" "Africa" "(" tensor ")" "->" IDENT [ "stateful" ]
+speak_stmt  ::= "speak" IDENT [ "max=" num ]
 save_stmt   ::= "save" "Africa" STRING
 load_stmt   ::= "load" "Africa" STRING
 load_csv_stmt ::= "load_csv" IDENT "," IDENT STRING num
+stream_stmt ::= "stream" "Africa" STRING [ "steps=" num ] [ "lr=" num ] [ "learn" ]
+reset_stmt  ::= "reset" "Africa"
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

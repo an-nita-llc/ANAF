@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
-## [Unreleased] — v0.2 (on `dev/lang`)
+## [Unreleased] — v0.2 + v0.3 (on `dev/lang`)
 
 ### Added
 
@@ -21,6 +21,31 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 
 - Iris run: loss converges to 0.0148 (5000 epochs, lr 0.1); test-flower predictions `[0.9956, 0.0059, 0.0000]`, `[0.0044, 0.9999, 0.0000]`, `[0.0002, 0.0028, 0.9986]`.
 - Malformed CSV rejected with script line + CSV line numbers, exit code 1.
+
+### Added (v0.3)
+
+- **Multi-hidden-layer networks** — `init Africa [4 -> 8 -> 4 -> 3]` (up to 4 hidden layers, 64 neurons per layer).
+- **Selectable activations** — `sigmoid` (default), `relu`, `tanh` for hidden layers; output layer always sigmoid.
+- **Recurrent (Elman) state** — `stateful` train/predict options, `reset Africa` command, truncated BPTT through time for recurrent gradients.
+- **`stream Africa "<file>" [steps=N] [lr=F] [learn]`** — disk streaming through the fixed-size state in O(1) RAM; default cap 1,000,000 steps; `learn` mode trains next-step prediction.
+- **`speak <var> max=N`** — language-level output budget.
+- **Versioned brain files** — magic header `ANAF` + format version 3; old v0.1/v0.2 brains rejected with an explicit migration message.
+- **Models** — `africa/models/iris_relu` (deep ReLU Iris) and `africa/models/context/stream_demo` (1M-step streaming).
+- **Tests & CI** — `invalid_activation.anaf` rejection test; `speak max=1` in the stress test; CI gates for the deep ReLU model and the streaming loss (must beat the 0.0840 uniform-byte baseline).
+- **Docs** — SPEC and ARCHITECTURE rewritten for v0.3 (multi-layer math, BPTT, honest streaming section).
+
+### Changed (v0.3)
+
+- Weight initialization: fan-in-scaled (Xavier/He) with zero biases (was: uniform ±1). `MAX_TENSOR` raised to 4096; new limits `MAX_DIM` 64, `MAX_TRANS` 5.
+- Brain file format is versioned — **v0.1/v0.2 brains are incompatible** (retrain and re-save).
+
+### Verified (v0.3)
+
+- Deep ReLU Iris `[4 -> 8 -> 4 -> 3]` (lr 0.05): loss 0.0177; all three test flowers at 1.0000 confidence.
+- XOR and sigmoid-Iris models re-verified on the rewritten engine: loss 0.000251 and 0.0139; all CI grep patterns still match.
+- Streaming learn on `lang/src/anaf.c`: 39,860 steps, EMA loss 0.0151 vs 0.0840 uniform-byte baseline.
+- Streaming 1,000,000 steps from a 2.1 MB file: 2.3 s, state fixed at 32 doubles (O(1) RAM confirmed).
+- Dying-ReLU documented: lr 0.2 collapses the deep relu net on unnormalized Iris (loss frozen at 0.3276); lr 0.05 converges.
 
 ## [v0.1.0] — 2026-12-29
 

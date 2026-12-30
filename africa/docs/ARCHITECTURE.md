@@ -1,92 +1,119 @@
 # Africa Neural Engine — Architecture
 
-**Version:** 0.1 · **Runs on:** the `lang/` runtime, invoked from `.anaf` scripts · **Companion doc:** `lang/docs/SPEC.md`
+**Version:** 0.3 · **Runs on:** the `lang/` runtime, invoked from `.anaf` scripts · **Companion doc:** `lang/docs/SPEC.md`
 
 ## 1. Topology
 
-Africa v0.1 is a fully-connected two-layer multilayer perceptron (MLP):
+Africa v0.3 is a fully-connected **multi-layer** perceptron with an optional recurrent path:
 
 ```text
-inputs (in)  --W_ih-->  hidden (hid)  --W_ho-->  outputs (out)
-              + b_h       sigmoid            + b_o    sigmoid
+inputs (d0) --w[0]--> hidden-1 (d1) --w[1]--> hidden-2 (d2) ... --w[K-1]--> outputs (dK)
+                +b[0]   +activation        +b[1]  +activation          +b[K-1]  sigmoid
+                  ^            |
+                  |            |  w_hh (recurrent, Elman)
+                  +------------+
 ```
 
-| Parameter | Shape              | Max size            |
-| :-------- | :----------------- | :------------------ |
-| `W_ih`    | `[MAX_IN][MAX_HID]`| 32×32 = 1024 doubles |
-| `b_h`     | `[MAX_HID]`        | 32 doubles           |
-| `W_ho`    | `[MAX_HID][MAX_OUT]`| 32×16 = 512 doubles |
-| `b_o`     | `[MAX_OUT]`        | 16 doubles           |
+- Up to **4 hidden layers**, up to **64 neurons per layer** (`MAX_TRANS = 5`, `MAX_DIM = 64`).
+- Hidden layers use the configured activation (`sigmoid` default, `relu`, `tanh`); the output layer is **always sigmoid**, so predictions live in `(0, 1)` and read as confidences.
+- The recurrent (Elman) path feeds the previous activation of **hidden layer 1** back onto itself via `w_hh`. The state vector `state` holds exactly those activations — a fixed `d1` doubles, no matter how long the sequence.
 
-Maximum brain size: 1584 doubles + 4 ints ≈ **12.7 KB**, statically allocated inside the `AfricaBrain` struct. The XOR model (2→4→1) uses 29 weights + 5 biases = 27 parameters.
+Maximum static brain: 5×64×64 + 64×64 weights + biases + state ≈ **195 KB**, fixed at compile time. The XOR model (2→4→1) actually uses 29 weights + 5 biases = 27 parameters.
 
-## 2. Forward Pass
+## 2. Activations
 
-For an input vector `x`:
+| Activation | `act(z)` | Derivative from post-activation value `a` |
+| :--- | :--- | :--- |
+| sigmoid (default) | `1 / (1 + e^-z)`, clamped at `z = ±45` | `a (1 - a)` |
+| relu | `max(0, z)` | `1` if `a > 0` else `0` |
+| tanh | `(e^z - e^-z) / (e^z + e^-z)` | `1 - a²` |
 
-- `h = σ(W_ihᵀx + b_h)` — hidden activations
-- `y = σ(W_hoᵀh + b_o)` — output predictions
+All three derivatives are expressible from the post-activation value alone, so the engine stores no pre-activations.
 
-where `σ(z) = 1 / (1 + e^-z)` is numerically clamped: `σ(z) = 0` for `z < -45` and `σ(z) = 1` for `z > 45` (beyond ±45, sigmoid is already 0/1 to double precision; the clamp prevents `exp` overflow).
+> **Dying ReLU warning (learned the hard way):** with unnormalized inputs, `lr = 0.2` collapsed a `[4 -> 8 -> 4 -> 3]` relu net on Iris to the mean-prediction floor (loss frozen at 0.3276) — hidden units died and gradients stopped. `lr = 0.05` converges cleanly. Keep relu learning rates conservative, or normalize your data.
 
-Outputs live in `(0, 1)` and are interpreted as confidence scores.
+## 3. Forward Pass
 
-## 3. Loss Function
-
-Mean squared error per sample:
+For input `x`, layer by layer (`t` = transition index):
 
 ```text
-L(x, t) = Σ_k (t_k - y_k)^2
+a[0] = x
+a[t+1] = act_t( w[t]ᵀ a[t] + b[t] )        (hidden layers)
+y      = sigmoid( w[K-1]ᵀ a[K-1] + b[K-1] ) (output layer)
 ```
 
-The epoch loss printed by the interpreter is the mean of `L` over all samples in the dataset.
-
-## 4. Backpropagation
-
-Using `σ'(z) = σ(z) · (1 - σ(z))`:
-
-1. **Output deltas:** `δ_o = (t - y) ⊙ σ'(y)`
-2. **Hidden deltas:** `δ_h = (W_ho · δ_o) ⊙ σ'(h)`
-3. **Weight updates** (learning rate `η` = `lr`):
-   - `W_ho += η · δ_o hᵀ` and `b_o += η · δ_o`
-   - `W_ih += η · δ_h xᵀ` and `b_h += η · δ_h`
-
-All deltas and activations are computed from the *current* forward pass before any weights are touched in that step. (The implementation updates `W_ho`/`b_o` first, then `W_ih`/`b_h` — safe because `δ_h` was already computed from the pre-update `W_ho`.)
-
-## 5. Training Schedule
-
-Online (batch-size-1) gradient descent: for each epoch, every sample triggers one full forward + backward + update cycle. No mini-batching, no momentum, and no learning-rate decay in v0.1.
-
-**XOR reference run** (2→4→1, 4 samples, lr = 0.5):
-
-| Epoch  | Loss     |
-| :----- | :------- |
-| 1,000  | 0.007077 |
-| 5,000  | 0.000457 |
-| 10,000 | 0.000188 |
-
-Final predictions: `0.0127, 0.9841, 0.9892, 0.0148` for inputs `(0,0), (0,1), (1,0), (1,1)`. Wall time: well under one second on a modern CPU.
-
-**Iris reference run** (4→8→3, 150 samples loaded from CSV via `load_csv`, lr = 0.1, 5000 epochs): final mean loss 0.0148; dominant-class confidence ≥ 0.998 on the three test flowers. Online SGD on 150 samples produces visible mid-training loss oscillation — expected behavior at this learning rate, settling as the loss floor is approached.
-
-## 6. Determinism
-
-`init` calls `srand(42)` before seeding weights, so the same script produces identical weights, losses, and predictions on the same platform (cross-platform identity holds only where `rand()` implementations match). This determinism is what makes the CI verification gate possible.
-
-## 7. Persistence Format (`save` / `load`)
-
-The brain is serialized as a raw `fwrite` of the `AfricaBrain` struct (~12.7 KB):
+In `stateful` mode, transition 0 additionally receives `w_hhᵀ · state`:
 
 ```text
-[initialized:int][in:int][hid:int][out:int][W_ih...][b_h...][W_ho...][b_o...]
+z_h1 = w[0]ᵀ x + b[0] + w_hhᵀ · state      →  a[1] = act(z_h1)
 ```
 
-- `load` validates every field against the static limits before replacing the live brain; truncated, corrupted, or out-of-range files are rejected with an error.
-- **Portability caveat:** a raw struct dump only round-trips on the same compiler, architecture, and endianness. A portable, versioned format (magic header + explicit float layout) is planned for v0.2/v0.3.
+## 4. Loss and Backpropagation
 
-## 8. Known Limitations (v0.1)
+**Loss** — mean squared error per sample: `L(x, t) = Σ_k (t_k − y_k)²`. Epoch loss = mean over samples.
 
-- Sigmoid activation only (no ReLU / tanh) — planned v0.2/v0.3
-- Single hidden layer only — planned v0.3
-- No learning-rate decay, momentum, or mini-batching
-- Raw struct persistence (see §7)
+**Multi-layer chain rule** — with `δ[K]` the output deltas:
+
+```text
+δ[K]   = (t − y) ⊙ sigmoid′(y)
+δ[t]   = ( w[t+1] δ[t+1] ) ⊙ act′(a[t])      for hidden layers t = K-1 .. 1
+```
+
+**Recurrent path (truncated BPTT through time, 1 step)** — for hidden layer 1 in `stateful` mode, the delta gains the contribution from the previous step's hidden delta (`carry`):
+
+```text
+δ[1]  += ( w_hhᵀ · carry )  ⊙ act′(a[1])
+```
+
+**Updates** (learning rate `η` = `lr`), all computed from the current forward pass before any weight is touched:
+
+```text
+w[t]  += η · δ[t+1] a[t]ᵀ        b[t] += η · δ[t+1]
+w_hh  += η · δ[1]   stateᵀ       (state = pre-step activation)
+```
+
+Then the context advances: `state ← a[1]` and `carry ← δ[1]`.
+
+`carry` is zeroed at the start of every sequence (each training epoch; each `stream` run). This is *truncated* BPTT: gradients flow one step back through time. Full multi-step BPTT is a roadmap item.
+
+## 5. Training Modes
+
+- **Stateless** (default): each sample is independent; state is never read or written.
+- **Stateful** (`train ... stateful`): rows are one sequence in file order; state carries across samples and resets at the start of each epoch.
+- **Streaming** (`stream Africa`): the file itself is the sequence — one byte per step through a 4 KB rolling buffer. `learn` mode trains next-byte prediction with the same truncated-BPTT update at every step; read-only mode runs forward passes only.
+
+Online (batch-size-1) gradient descent throughout. No mini-batching, momentum, or learning-rate decay in v0.3.
+
+## 6. The "1M Context" Claim, Honestly
+
+`stream Africa` processes **arbitrarily long inputs in constant RAM**: a 4 KB chunk buffer plus the fixed `d1`-double state vector. Verified: 1,000,000 steps from a 2.1 MB file in ~2.3 s on a standard CPU, memory flat.
+
+What this is **not**: a lossless 1M-token window. The recurrent state *compresses* history — like a notepad you keep rewriting. Africa cannot quote byte #7 exactly after reading byte #999,999; it can only carry forward whatever the state preserves. For sequence *processing* at scale (filtering, scoring, next-step prediction over huge streams) the design is exact and O(1); for exact long-range recall you need attention, which is explicitly out of scope for this engine's philosophy.
+
+## 7. Determinism and Initialization
+
+`init` calls `srand(42)` and seeds weights from it: uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu), recurrent weights at half scale, biases zero. The same script produces identical weights, losses, and predictions on the same platform — this is what makes the CI verification gates possible. Cross-platform identity holds only where `rand()` implementations match (Windows CRT vs glibc differ); CI gates are therefore written as tolerance ranges, not exact values.
+
+## 8. Persistence Format (v3)
+
+`save` writes the `AfricaBrain` struct verbatim (~195 KB): magic `ANAF` (u32) + version (3) + topology + all weights + recurrent state. `load` validates magic, version, and every field against the static limits before replacing the live brain; anything else is rejected with a precise error (including an explicit migration message for v0.1/v0.2 files).
+
+**Portability caveat:** raw struct dumps only round-trip on the same compiler, architecture, and endianness. A portable, byte-oriented format is a roadmap item.
+
+## 9. Reference Runs (all deterministic, all verified)
+
+| Model | Topology / activation | Data | Result |
+| :--- | :--- | :--- | :--- |
+| XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000251; predictions 0.0091 / 0.9853 / 0.9854 / 0.0221 |
+| Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0139; confidences 0.9955 / 1.0000 / 0.9934 |
+| Iris deep | `[4 -> 8 -> 4 -> 3]` relu | 150 CSV rows | loss 0.0177; **all three test flowers at 1.0000** (lr 0.05) |
+| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~40 KB) | 39,860 steps; EMA loss **0.0151** vs 0.0840 uniform baseline |
+| Stream (1M) | `[1 -> 32 -> 1]` sigmoid | 2.1 MB file | 1,000,000 steps in 2.3 s; state: 32 doubles; O(1) RAM |
+
+## 10. Known Limitations (v0.3)
+
+- Truncated BPTT (one step back through time) — no full multi-step gradients, no GRU/LSTM-style cells
+- Byte-level streaming only — no text/code tokenizer (characters, subwords)
+- No mini-batching, momentum, or learning-rate decay
+- ReLU requires conservative learning rates on unnormalized data (see §2)
+- Raw struct persistence — not portable across compilers/architectures (§8)

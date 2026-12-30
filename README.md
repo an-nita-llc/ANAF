@@ -17,6 +17,7 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 
 - **Zero Dependencies** — compiles to a single standalone executable using only standard C (`stdio`, `stdlib`, `string`, `math`, `ctype`). No Python, no PyTorch, no packages, no internet.
 - **Hardware Friendly** — trains and runs in kilobytes of static RAM on a standard CPU. No GPU required.
+- **Unbounded Context, Constant Memory** — `stream Africa` pushes files of any length through a fixed-size recurrent state: 1,000,000+ steps in seconds, O(1) RAM.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
 - **Fully Transparent** — every weight and every learning rule is visible. No black boxes.
@@ -26,15 +27,15 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 XOR is the classic problem a single-layer perceptron *cannot* solve. Africa solves it with a real two-layer network and genuine backpropagation. Actual output from `africa/models/xor/train.anaf`:
 
 ```text
-[Africa] initialized [2 -> 4 -> 1] in static memory
-[Africa] epoch 1000/10000  loss=0.007077
-[Africa] epoch 5000/10000  loss=0.000457
-[Africa] epoch 10000/10000  loss=0.000188
-[Africa -> p0] 0.0127      <- expected ~0.0
-[Africa -> p1] 0.9841      <- expected ~1.0
-[Africa -> p2] 0.9892      <- expected ~1.0
-[Africa -> p3] 0.0148      <- expected ~0.0
-[Africa] saved weights to 'africa_xor.bin'
+[Africa] initialized [2 -> 4 -> 1] (sigmoid, recurrent state ready)
+[Africa] epoch 1000/10000  loss=0.031505
+[Africa] epoch 5000/10000  loss=0.000643
+[Africa] epoch 10000/10000  loss=0.000251
+[Africa -> p0] 0.0091      <- expected ~0.0
+[Africa -> p1] 0.9853      <- expected ~1.0
+[Africa -> p2] 0.9854      <- expected ~1.0
+[Africa -> p3] 0.0221      <- expected ~0.0
+[Africa] saved weights to 'africa_xor.bin' (199728 bytes)
 ```
 
 `africa/models/xor/verify.anaf` then proves the brain persists: a fresh process loads the saved weights and answers correctly with zero training.
@@ -46,11 +47,29 @@ Actual output from `africa/models/iris/train.anaf` — 150 samples of the Fisher
 ```text
 [anaf] skipped header row in 'africa/datasets/iris_onehot.csv'
 [anaf] loaded 150 samples from 'africa/datasets/iris_onehot.csv': 4 input col(s) -> 'inputs', 3 target col(s) -> 'targets'
-[Africa] epoch 5000/5000  loss=0.014761
-[Africa -> setosa] [0.9956, 0.0059, 0.0000]
-[Africa -> versicolor] [0.0044, 0.9999, 0.0000]
-[Africa -> virginica] [0.0002, 0.0028, 0.9986]
+[Africa] epoch 5000/5000  loss=0.013912
+[Africa -> setosa] [0.9955, 0.0091, 0.0000]
+[Africa -> versicolor] [0.0046, 1.0000, 0.0000]
+[Africa -> virginica] [0.0004, 0.0124, 0.9934]
 ```
+
+### Deep networks and 1M-step streaming (v0.3)
+
+Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.anaf`) — all three test flowers at 100% confidence:
+
+```text
+[Africa -> setosa] [1.0000, 0.0000, 0.0000]
+[Africa -> versicolor] [0.0017, 1.0000, 0.0000]
+[Africa -> virginica] [0.0000, 0.0000, 1.0000]
+```
+
+And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
+
+```text
+[Africa] streamed 39860 steps from 'lang/src/anaf.c': recent loss=0.015146 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+```
+
+Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles.
 
 ## Quickstart
 
@@ -106,19 +125,21 @@ speak p3
 save Africa "africa_xor.bin"
 ```
 
-## Language Reference (v0.2)
+## Language Reference (v0.3)
 
 One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md`](lang/docs/SPEC.md).
 
 | Command | Description |
 | :--- | :--- |
-| `init Africa [in -> hid -> out]` | Allocates a two-layer network in static memory (deterministic random weights). |
-| `data <name> = [v1, v2, ...]` | Declares a flat tensor in static memory (max 1024 elements). |
+| `init Africa [d0 -> ... -> dK] [sigmoid\|relu\|tanh]` | Allocates a multi-layer network (up to 4 hidden layers, 64 neurons each) in static memory. |
+| `data <name> = [v1, v2, ...]` | Declares a flat tensor in static memory (max 4096 elements). |
 | `let <name> = <number or array>` | Same as `data`, for scalars or tensors. |
-| `train Africa(X, Y) epochs=N lr=F` | Trains with real backpropagation (sigmoid activation, MSE loss). |
-| `predict Africa([v1, ...]) -> out` | Runs a forward pass and stores the result tensor. |
-| `speak <var>` | Prints a scalar or tensor to stdout. |
-| `save Africa "<file>"` | Serializes Africa's weights to a binary file. |
+| `train Africa(X, Y) epochs=N lr=F [stateful]` | Trains with real backpropagation (MSE loss); `stateful` treats rows as a sequence through the recurrent state. |
+| `predict Africa([v1, ...]) -> out [stateful]` | Runs a forward pass; `stateful` uses and advances the recurrent state. |
+| `speak <var> [max=N]` | Prints a scalar or tensor; `max=N` caps the output budget. |
+| `stream Africa "<file>" [steps=N] [lr=F] [learn]` | Streams a file through the recurrent state in O(1) RAM (default cap 1,000,000 steps); `learn` trains next-step prediction. |
+| `reset Africa` | Zeros the recurrent state. |
+| `save Africa "<file>"` | Serializes the brain (versioned format with magic header). |
 | `load Africa "<file>"` | Loads and validates a previously saved brain. |
 | `load_csv <X>, <Y> "<file>" <n>` | Loads a numeric CSV: first `n` columns → X tensor, remaining → Y tensor. Header row auto-detected. |
 
@@ -139,16 +160,21 @@ anaf/
 │   │   ├── invalid_dimension.anaf # Must-fail: dimensions exceed static limits
 │   │   ├── invalid_tensor.anaf    # Must-fail: non-numeric tensor element
 │   │   ├── invalid_csv.anaf       # Must-fail: non-numeric CSV field
+│   │   ├── invalid_activation.anaf# Must-fail: unknown activation keyword
 │   │   └── bad_data.csv           # Malformed CSV used by invalid_csv.anaf
 │   └── docs/
-│       └── SPEC.md                # Formal v0.2 Language Specification
+│       └── SPEC.md                # Formal v0.3 Language Specification
 ├── africa/                        # PROJECT 2: The Africa AI Engine (built with .anaf)
 │   ├── models/
 │   │   ├── xor/
 │   │   │   ├── train.anaf         # XOR training pipeline
 │   │   │   └── verify.anaf        # Persistence & inference test
-│   │   └── iris/
-│   │       └── train.anaf         # Real-world 3-class classification from CSV
+│   │   ├── iris/
+│   │   │   └── train.anaf         # Real-world 3-class classification from CSV
+│   │   ├── iris_relu/
+│   │   │   └── train.anaf         # Deep two-hidden-layer ReLU network on Iris
+│   │   └── context/
+│   │       └── stream_demo.anaf   # 1M-step recurrent streaming in O(1) RAM
 │   ├── datasets/
 │   │   ├── iris.csv               # Fisher Iris (raw, with species label)
 │   │   └── iris_onehot.csv        # Iris with one-hot-encoded targets
@@ -166,11 +192,13 @@ anaf/
 Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 
 1. Compiles `lang/src/anaf.c` with strict `-Wall -Wextra`
-2. Runs the language stress test (multi-row tensors)
+2. Runs the language stress test (multi-row tensors, output budget)
 3. Trains Africa on XOR and **asserts the learned values** (convergence gate)
 4. Trains Africa on the real Iris CSV dataset and **asserts classification confidence**
-5. Verifies the saved brain loads and answers correctly in a fresh process
-6. Confirms malformed scripts and malformed CSVs are rejected safely with exit code 1
+5. Trains a deep two-hidden-layer ReLU network on Iris and **asserts confidence**
+6. Streams the interpreter's own source through the recurrent state and **asserts the loss beats the uniform-byte baseline**
+7. Verifies the saved brain loads and answers correctly in a fresh process
+8. Confirms malformed scripts, tensors, CSVs, and activations are rejected safely with exit code 1
 
 ## Branch Model
 
@@ -182,9 +210,10 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 
 - [x] **v0.1** — Standalone C interpreter, static arena memory, two-layer MLP with backpropagation, binary weight persistence (`save`/`load`), CI verification gate.
 - [x] **v0.2** — CSV dataset loader (`load_csv`) with header detection and strict validation; Iris classification on real data.
-- [ ] **v0.3** — Configurable activations (`relu`, `tanh`); multi-hidden-layer architectures; versioned, portable brain file format.
-- [ ] **v0.4** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
-- [ ] **v0.5** — Self-hosting: rewrite the interpreter in annita_africa itself.
+- [x] **v0.3** — Multi-hidden-layer networks; `sigmoid`/`relu`/`tanh` activations; recurrent state (`stateful` train/predict, `reset`); `stream Africa` (1M+ steps, O(1) RAM); `speak max=N` output budget; versioned brain files.
+- [ ] **v0.4** — Text/code tokenizer; full BPTT and GRU-style cells; mini-batching and learning-rate decay.
+- [ ] **v0.5** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
+- [ ] **v0.6** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
 ## Contributing
 

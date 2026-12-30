@@ -1,0 +1,26 @@
+// ============================================================
+//  stream_demo.anaf -- 1M+ context streaming in O(1) RAM (v0.3)
+//
+//  Africa reads a file byte-by-byte through a fixed-size
+//  recurrent state. RAM usage never grows with file size or
+//  step count -- the state is a constant-size vector, and the
+//  file is consumed through a 4 KB rolling buffer.
+//
+//  The "learn" flag trains next-byte prediction with truncated
+//  backpropagation-through-time at every step.
+// ============================================================
+
+// One input (current byte), 32 recurrent hidden units, one output (next byte)
+init Africa [1 -> 32 -> 1]
+
+// Stream the interpreter's own source code (up to 1,000,000 steps;
+// ends early at end-of-file), learning from every byte pair
+stream Africa "lang/src/anaf.c" steps=1000000 lr=0.05 learn
+
+// Ask Africa what comes next after byte 0.5 -- stateful inference
+// on the context it just built
+predict Africa([0.5]) -> next_byte stateful
+speak next_byte max=1
+
+// Persist the context-trained brain
+save Africa "africa_context.bin"

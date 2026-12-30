@@ -1,19 +1,26 @@
 /*
  * ============================================================
- *  annita_africa v0.1  --  anaf.c
+ *  annita_africa v0.3  --  anaf.c
  *
  *  A tiny, standalone interpreter for the annita_africa
  *  (.anaf) language. Zero external dependencies: standard C
  *  only (stdio, stdlib, string, math, ctype).
  *
- *  Design pillars:
- *    - Static arena memory with strict bounds checking
+ *  v0.3 features:
+ *    - Multi-hidden-layer networks:  init Africa [4 -> 8 -> 4 -> 3]
+ *    - Selectable hidden activation: sigmoid (default), relu, tanh
+ *    - Recurrent state (Elman): stateful train/predict + disk
+ *      streaming through fixed-size state in O(1) RAM
+ *    - Output budget:                speak <var> max=N
+ *    - Versioned brain files (magic header + format version)
+ *
+ *  Design pillars (unchanged since v0.1):
+ *    - Static arena memory, strict bounds checking everywhere
  *    - No pointers, no dynamic allocation, no imports
- *    - Africa: 2-layer network [in -> hid -> out],
- *      sigmoid activation, real backpropagation training
+ *    - Deterministic (fixed seed): reproducible runs and CI gates
  *
  *  Build:   gcc anaf.c -O2 -o anaf.exe
- *  Run:     anaf.exe xor.anaf
+ *  Run:     anaf.exe africa\models\xor\train.anaf
  * ============================================================
  */
 
@@ -23,17 +30,23 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.2"
+#define ANAF_VERSION "0.3"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
-#define MAX_VARS      64     /* max named variables              */
-#define MAX_NAME      64     /* max variable name length         */
-#define MAX_TENSOR    1024   /* max elements per tensor          */
-#define MAX_IN        32     /* max network input neurons        */
-#define MAX_HID       32     /* max hidden neurons               */
-#define MAX_OUT       16     /* max network output neurons       */
-#define MAX_LINE      512    /* max source line length           */
-#define MAX_CSV_COLS  64     /* max columns per CSV row          */
+#define MAX_VARS      64      /* named variables                  */
+#define MAX_NAME      64      /* variable name buffer             */
+#define MAX_TENSOR    4096    /* elements per tensor              */
+#define MAX_DIM       64      /* max neurons in any one layer     */
+#define MAX_TRANS     5       /* max weight matrices: up to 4 hidden layers */
+#define MAX_LINE      512     /* source line buffer               */
+#define MAX_CSV_COLS  64      /* max columns per CSV row          */
+#define MAX_STREAM    100000000L  /* hard cap on streamed steps  */
+
+/* ---- Brain file format (versioned, magic-prefixed) ---- */
+#define BRAIN_MAGIC   0x414E4146u   /* "ANAF" */
+#define BRAIN_VERSION 3
+
+typedef enum { ACT_SIGMOID = 0, ACT_RELU = 1, ACT_TANH = 2 } Activation;
 
 typedef struct {
     char   name[MAX_NAME];
@@ -41,16 +54,25 @@ typedef struct {
     int    length;
 } TensorVar;
 
-/* Africa: a 2-layer network with sigmoid activation. */
+/* Africa: a multi-layer network with optional recurrent state.
+ *
+ * Topology: dims[0] inputs -> dims[1..n_dims-2] hidden layers
+ *           -> dims[n_dims-1] outputs.
+ * Transition t maps layer t to layer t+1 via w[t], with bias b[t].
+ * Hidden layers use `activation`; the output layer is always sigmoid.
+ * Recurrent (Elman): w_hh maps the previous activation of hidden
+ * layer 1 back onto hidden layer 1; `state` holds that activation. */
 typedef struct {
+    unsigned int magic;
+    int version;
     int initialized;
-    int in_size;
-    int hid_size;
-    int out_size;
-    double w_ih[MAX_IN][MAX_HID];   /* input  -> hidden weights */
-    double b_h[MAX_HID];            /* hidden biases            */
-    double w_ho[MAX_HID][MAX_OUT];  /* hidden -> output weights */
-    double b_o[MAX_OUT];            /* output biases            */
+    int activation;                 /* Activation enum */
+    int n_dims;                     /* topology size, e.g. 3 for [2 -> 4 -> 1] */
+    int dims[MAX_TRANS + 1];        /* dims[0] = inputs ... dims[n_dims-1] = outputs */
+    double w[MAX_TRANS][MAX_DIM][MAX_DIM];  /* w[t][from][to] */
+    double b[MAX_TRANS][MAX_DIM];           /* biases of transition t */
+    double w_hh[MAX_DIM][MAX_DIM];          /* recurrent: prev hidden-1 -> hidden-1 */
+    double state[MAX_DIM];                  /* persistent recurrent state */
 } AfricaBrain;
 
 static TensorVar   vars[MAX_VARS];
@@ -152,7 +174,7 @@ static int parse_array(const char* str, double* out_arr, int max_len, int line_n
 }
 
 /* ------------------------------------------------------------------ */
-/*  Africa's neural engine                                              */
+/*  Activations                                                         */
 /* ------------------------------------------------------------------ */
 
 static double sigmoid(double x) {
@@ -161,109 +183,223 @@ static double sigmoid(double x) {
     return 1.0 / (1.0 + exp(-x));
 }
 
-static double dsigmoid(double y) {
-    return y * (1.0 - y);
-}
-
-static void forward_pass(const double* input, double* hidden, double* output) {
-    for (int h = 0; h < africa.hid_size; h++) {
-        double sum = africa.b_h[h];
-        for (int i = 0; i < africa.in_size; i++)
-            sum += input[i] * africa.w_ih[i][h];
-        hidden[h] = sigmoid(sum);
-    }
-    for (int o = 0; o < africa.out_size; o++) {
-        double sum = africa.b_o[o];
-        for (int h = 0; h < africa.hid_size; h++)
-            sum += hidden[h] * africa.w_ho[h][o];
-        output[o] = sigmoid(sum);
+/* Apply a hidden-layer activation to a pre-activation value. */
+static double act_apply(Activation a, double z) {
+    switch (a) {
+    case ACT_RELU: return z > 0.0 ? z : 0.0;
+    case ACT_TANH: return tanh(z);
+    default:       return sigmoid(z);
     }
 }
 
-static void init_africa(int in_s, int hid_s, int out_s, int line_num) {
-    if (in_s <= 0 || in_s > MAX_IN ||
-        hid_s <= 0 || hid_s > MAX_HID ||
-        out_s <= 0 || out_s > MAX_OUT)
-        fail(line_num, "network dimensions invalid or exceed static bounds");
+/* Derivative of a hidden activation, expressed in the POST-activation
+ * value (all three activations are recoverable from their output). */
+static double act_derivative(Activation a, double a_val) {
+    switch (a) {
+    case ACT_RELU: return a_val > 0.0 ? 1.0 : 0.0;
+    case ACT_TANH: return 1.0 - a_val * a_val;
+    default:       return a_val * (1.0 - a_val);   /* sigmoid */
+    }
+}
+
+static const char* act_name(Activation a) {
+    switch (a) {
+    case ACT_RELU: return "relu";
+    case ACT_TANH: return "tanh";
+    default:       return "sigmoid";
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Africa's neural engine                                              */
+/* ------------------------------------------------------------------ */
+
+/* Forward pass through the whole network.
+ * act_buf[0] = input; act_buf[t+1] = activations of layer t+1.
+ * The output layer (act_buf[n_dims-1]) is always sigmoid.
+ * If stateful, hidden layer 1 also receives w_hh * state (Elman). */
+static void forward(const double* input, double act_buf[MAX_TRANS + 1][MAX_DIM],
+                    int stateful) {
+    int n_trans = africa.n_dims - 1;
+
+    for (int i = 0; i < africa.dims[0]; i++)
+        act_buf[0][i] = input[i];
+
+    for (int t = 0; t < n_trans; t++) {
+        int fan = africa.dims[t];
+        int n   = africa.dims[t + 1];
+        int is_output = (t == n_trans - 1);
+
+        for (int j = 0; j < n; j++) {
+            double sum = africa.b[t][j];
+            for (int i = 0; i < fan; i++)
+                sum += act_buf[t][i] * africa.w[t][i][j];
+            if (stateful && t == 0)
+                for (int p = 0; p < africa.dims[1]; p++)
+                    sum += africa.state[p] * africa.w_hh[p][j];
+
+            act_buf[t + 1][j] = is_output ? sigmoid(sum)
+                                          : act_apply((Activation)africa.activation, sum);
+        }
+    }
+}
+
+/* One forward + backward + weight-update step (online gradient descent).
+ *
+ * `carry` holds the previous step's hidden-layer-1 delta for truncated
+ * BPTT through time (zeroed at the start of every sequence); it is only
+ * used when stateful. Returns the per-sample squared error. */
+static double train_step(const double* x, const double* target,
+                         double* carry, int stateful, double lr) {
+    double act_buf[MAX_TRANS + 1][MAX_DIM];
+    double delta[MAX_TRANS + 1][MAX_DIM];
+    int n_trans = africa.n_dims - 1;
+
+    forward(x, act_buf, stateful);
+    const double* pred = act_buf[n_trans];
+
+    /* Output-layer deltas: err * sigmoid'(y) */
+    double loss = 0.0;
+    for (int o = 0; o < africa.dims[n_trans]; o++) {
+        double err = target[o] - pred[o];
+        loss += err * err;
+        delta[n_trans][o] = err * pred[o] * (1.0 - pred[o]);
+    }
+
+    /* Backpropagate through hidden layers (chain rule).
+     * For layer 1 in stateful mode, add the recurrent path:
+     * delta_1 += W_hh^T . carry  -- truncated BPTT through time. */
+    for (int t = n_trans - 1; t >= 1; t--) {
+        for (int i = 0; i < africa.dims[t]; i++) {
+            double sum = 0.0;
+            for (int j = 0; j < africa.dims[t + 1]; j++)
+                sum += delta[t + 1][j] * africa.w[t][i][j];
+            if (stateful && t == 1)
+                for (int p = 0; p < africa.dims[1]; p++)
+                    sum += carry[p] * africa.w_hh[i][p];
+            delta[t][i] = sum *
+                act_derivative((Activation)africa.activation, act_buf[t][i]);
+        }
+    }
+
+    /* Weight + bias updates (all deltas come from the current forward
+     * pass, so updating in place here is safe). */
+    for (int t = 0; t < n_trans; t++) {
+        int fan = africa.dims[t];
+        int n   = africa.dims[t + 1];
+        for (int i = 0; i < fan; i++) {
+            double xi = act_buf[t][i];
+            for (int j = 0; j < n; j++)
+                africa.w[t][i][j] += lr * delta[t + 1][j] * xi;
+        }
+        for (int j = 0; j < n; j++)
+            africa.b[t][j] += lr * delta[t + 1][j];
+    }
+
+    /* Recurrent weight update: w_hh[p][j] += lr * delta_1[j] * state[p]
+     * (state = the pre-step hidden-1 activation), then advance the
+     * state and the delta carry for the next step. */
+    if (stateful) {
+        for (int p = 0; p < africa.dims[1]; p++)
+            for (int j = 0; j < africa.dims[1]; j++)
+                africa.w_hh[p][j] += lr * delta[1][j] * africa.state[p];
+        for (int p = 0; p < africa.dims[1]; p++) {
+            africa.state[p] = act_buf[1][p];
+            carry[p] = delta[1][p];
+        }
+    }
+
+    return loss;
+}
+
+static void init_africa(const int* dims, int n_dims, Activation act, int line_num) {
+    if (n_dims < 2 || n_dims > MAX_TRANS + 1)
+        fail(line_num, "topology needs 2 to 6 dimensions (e.g. [2 -> 4 -> 1])");
+    for (int i = 0; i < n_dims; i++)
+        if (dims[i] < 1 || dims[i] > MAX_DIM)
+            fail(line_num, "layer size out of range (max 64 neurons per layer)");
 
     srand(42);  /* deterministic weights: reproducible runs */
-    africa.initialized = 0;
-    africa.in_size  = in_s;
-    africa.hid_size = hid_s;
-    africa.out_size = out_s;
+    memset(&africa, 0, sizeof(AfricaBrain));
 
-    for (int i = 0; i < in_s; i++)
-        for (int h = 0; h < hid_s; h++)
-            africa.w_ih[i][h] = ((double)rand() / RAND_MAX) * 2.0 - 1.0;
+    africa.magic   = BRAIN_MAGIC;
+    africa.version = BRAIN_VERSION;
+    africa.initialized = 1;
+    africa.activation = (int)act;
+    africa.n_dims  = n_dims;
+    for (int i = 0; i < n_dims; i++)
+        africa.dims[i] = dims[i];
 
-    for (int h = 0; h < hid_s; h++) {
-        africa.b_h[h] = ((double)rand() / RAND_MAX) * 2.0 - 1.0;
-        for (int o = 0; o < out_s; o++)
-            africa.w_ho[h][o] = ((double)rand() / RAND_MAX) * 2.0 - 1.0;
+    int n_trans = n_dims - 1;
+
+    /* Feedforward weights: uniform(-1, 1) scaled by 1/sqrt(fan_in)
+     * (He-style scaling for relu, Xavier-style for sigmoid/tanh). */
+    for (int t = 0; t < n_trans; t++) {
+        int fan = dims[t];
+        double scale = (act == ACT_RELU)
+                     ? sqrt(2.0 / (double)fan)
+                     : 1.0 / sqrt((double)fan);
+        for (int i = 0; i < fan; i++)
+            for (int j = 0; j < dims[t + 1]; j++)
+                africa.w[t][i][j] = (((double)rand() / RAND_MAX) * 2.0 - 1.0) * scale;
     }
 
-    for (int o = 0; o < out_s; o++)
-        africa.b_o[o] = ((double)rand() / RAND_MAX) * 2.0 - 1.0;
+    /* Recurrent weights (hidden layer 1 <-> itself), scaled smaller
+     * so the state starts near neutral. Biases start at zero. */
+    if (n_dims >= 3) {
+        int fan = dims[1];
+        double scale = 0.5 * ((act == ACT_RELU)
+                              ? sqrt(2.0 / (double)fan)
+                              : 1.0 / sqrt((double)fan));
+        for (int p = 0; p < fan; p++)
+            for (int j = 0; j < fan; j++)
+                africa.w_hh[p][j] = (((double)rand() / RAND_MAX) * 2.0 - 1.0) * scale;
+    }
 
-    africa.initialized = 1;
-    printf("[Africa] initialized [%d -> %d -> %d] in static memory\n",
-           in_s, hid_s, out_s);
+    /* Print the topology */
+    printf("[Africa] initialized [");
+    for (int i = 0; i < n_dims; i++)
+        printf("%d%s", dims[i], (i < n_dims - 1) ? " -> " : "");
+    printf("] (%s%s)\n", act_name(act), n_dims >= 3 ? ", recurrent state ready" : "");
 }
 
-static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr, int line_num) {
+static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr,
+                         int stateful, int line_num) {
     if (!africa.initialized)
         fail(line_num, "Africa must be initialized before training");
     if (epochs <= 0)
         fail(line_num, "epochs must be a positive integer");
     if (!(lr > 0.0))
         fail(line_num, "lr must be a positive number");
+    if (stateful && africa.n_dims < 3)
+        fail(line_num, "stateful training requires at least one hidden layer "
+                       "(e.g. [2 -> 4 -> 1])");
 
-    if (X->length % africa.in_size != 0 || Y->length % africa.out_size != 0)
+    int n_in  = africa.dims[0];
+    int n_out = africa.dims[africa.n_dims - 1];
+
+    if (X->length % n_in != 0)
         fail(line_num, "dataset dimensions do not match Africa's architecture");
-
-    int samples = X->length / africa.in_size;
-    if (samples != Y->length / africa.out_size)
+    int samples = X->length / n_in;
+    if (Y->length != samples * n_out)
         fail(line_num, "input sample count does not match target sample count");
 
-    double hidden[MAX_HID], output[MAX_OUT];
-    double delta_o[MAX_OUT], delta_h[MAX_HID];
+    double carry[MAX_DIM];
     int report_every = epochs / 10;
     if (report_every < 1) report_every = 1;
 
     for (int e = 1; e <= epochs; e++) {
+        if (stateful) {
+            /* Each epoch treats the dataset as one sequence in row order */
+            memset(africa.state, 0, sizeof(africa.state));
+            memset(carry, 0, sizeof(carry));
+        }
+
         double epoch_loss = 0.0;
-
         for (int s = 0; s < samples; s++) {
-            const double* x_row = &X->values[s * africa.in_size];
-            const double* y_row = &Y->values[s * africa.out_size];
-
-            forward_pass(x_row, hidden, output);
-
-            /* Output layer error signals */
-            for (int o = 0; o < africa.out_size; o++) {
-                double err = y_row[o] - output[o];
-                epoch_loss += err * err;
-                delta_o[o] = err * dsigmoid(output[o]);
-            }
-            /* Backpropagate error into the hidden layer */
-            for (int h = 0; h < africa.hid_size; h++) {
-                double err = 0.0;
-                for (int o = 0; o < africa.out_size; o++)
-                    err += delta_o[o] * africa.w_ho[h][o];
-                delta_h[h] = err * dsigmoid(hidden[h]);
-            }
-            /* Gradient descent: output weights and biases */
-            for (int h = 0; h < africa.hid_size; h++)
-                for (int o = 0; o < africa.out_size; o++)
-                    africa.w_ho[h][o] += lr * delta_o[o] * hidden[h];
-            for (int o = 0; o < africa.out_size; o++)
-                africa.b_o[o] += lr * delta_o[o];
-            /* Gradient descent: input->hidden weights and biases */
-            for (int i = 0; i < africa.in_size; i++)
-                for (int h = 0; h < africa.hid_size; h++)
-                    africa.w_ih[i][h] += lr * delta_h[h] * x_row[i];
-            for (int h = 0; h < africa.hid_size; h++)
-                africa.b_h[h] += lr * delta_h[h];
+            const double* x_row = &X->values[s * n_in];
+            const double* y_row = &Y->values[s * n_out];
+            epoch_loss += train_step(x_row, y_row, carry, stateful, lr);
         }
 
         if (e == epochs || e % report_every == 0)
@@ -271,8 +407,92 @@ static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr, int 
                    e, epochs, epoch_loss / samples);
     }
 
-    printf("[Africa] training complete: %d samples, %d epochs, lr=%.3f\n",
-           samples, epochs, lr);
+    printf("[Africa] training complete: %d samples, %d epochs, lr=%.3f%s\n",
+           samples, epochs, lr, stateful ? " (stateful sequence)" : "");
+}
+
+/* Stream a file through Africa's fixed-size recurrent state.
+ *
+ * Read mode:  forward-only steps, one byte per step.
+ * Learn mode: next-byte prediction with truncated-BPTT updates.
+ * RAM used is O(1): a 4 KB chunk buffer plus the hidden state vector,
+ * regardless of file size or step count. */
+static void stream_context(const char* filename, long max_steps, double lr,
+                           int learn, int line_num) {
+    if (!africa.initialized)
+        fail(line_num, "Africa must be initialized before streaming");
+    if (africa.n_dims < 3)
+        fail(line_num, "streaming requires at least one hidden layer "
+                       "(e.g. [1 -> 32 -> 1])");
+    if (africa.dims[0] != 1)
+        fail(line_num, "stream requires exactly one input (init Africa [1 -> ...])");
+    if (learn && africa.dims[africa.n_dims - 1] != 1)
+        fail(line_num, "learn mode requires exactly one output (next-byte target)");
+
+    FILE* f = fopen(filename, "rb");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open stream file '%s'", filename);
+        fail(line_num, msg);
+    }
+
+    unsigned char chunk[4096];
+    double x[1], target[1];
+    double carry[MAX_DIM];
+    memset(africa.state, 0, sizeof(africa.state));
+    memset(carry, 0, sizeof(carry));
+
+    long steps = 0;
+    int have_prev = 0;
+    unsigned char prev = 0;
+    double ema = -1.0;               /* exponential moving average of loss */
+    long report_every = max_steps / 10;
+    if (report_every < 1) report_every = 1;
+
+    size_t n;
+    while (steps < max_steps && (n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+        for (size_t i = 0; i < n && steps < max_steps; i++) {
+            unsigned char b = chunk[i];
+
+            if (learn) {
+                if (!have_prev) {          /* first byte: seed the sequence */
+                    prev = b;
+                    have_prev = 1;
+                    continue;
+                }
+                x[0] = (double)prev / 255.0;
+                target[0] = (double)b / 255.0;
+                double loss = train_step(x, target, carry, 1, lr);
+                ema = (ema < 0.0) ? loss : ema * 0.999 + loss * 0.001;
+                steps++;
+                prev = b;                  /* carries across chunk boundaries */
+            } else {
+                x[0] = (double)b / 255.0;
+                double act_buf[MAX_TRANS + 1][MAX_DIM];
+                forward(x, act_buf, 1);
+                for (int p = 0; p < africa.dims[1]; p++)
+                    africa.state[p] = act_buf[1][p];
+                steps++;
+            }
+
+            if (steps % report_every == 0)
+                printf("[Africa] stream %ld/%ld steps%s\n",
+                       steps, max_steps, learn ? "" : " (read-only)");
+        }
+    }
+    fclose(f);
+
+    if (steps == 0)
+        fail(line_num, "stream produced no steps (empty file?)");
+
+    if (learn)
+        printf("[Africa] streamed %ld steps from '%s': recent loss=%.6f "
+               "(uniform-byte baseline 0.0840) -- state: %d doubles, O(1) RAM\n",
+               steps, filename, ema, africa.dims[1]);
+    else
+        printf("[Africa] streamed %ld steps from '%s' (read-only) -- "
+               "state: %d doubles, O(1) RAM\n",
+               steps, filename, africa.dims[1]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -442,14 +662,67 @@ static void execute_line(char* line, int line_num) {
     trim(line);
     if (line[0] == '\0') return;
 
-    /* init Africa [in -> hidden -> out] */
+    /* init Africa [d0 -> d1 -> ... -> dK] [sigmoid|relu|tanh] */
     if (strncmp(line, "init Africa", 11) == 0) {
-        int in_s = 0, hid_s = 0, out_s = 0;
         char* bracket = strchr(line, '[');
-        if (bracket == NULL ||
-            sscanf(bracket, "[%d -> %d -> %d]", &in_s, &hid_s, &out_s) != 3)
-            fail(line_num, "syntax: init Africa [in -> hidden -> out]");
-        init_africa(in_s, hid_s, out_s, line_num);
+        char* close = (bracket != NULL) ? strchr(bracket, ']') : NULL;
+        if (bracket == NULL || close == NULL || close <= bracket)
+            fail(line_num, "syntax: init Africa [in -> ... -> out] [sigmoid|relu|tanh]");
+
+        int len = (int)(close - bracket - 1);
+        if (len <= 0 || len >= 128)
+            fail(line_num, "topology literal too long");
+
+        char topo[128];
+        memcpy(topo, bracket + 1, (size_t)len);
+        topo[len] = '\0';
+
+        int dims[MAX_TRANS + 1];
+        int n_dims = 0;
+        char* p = topo;
+        for (;;) {
+            char* e2 = NULL;
+            long d = strtol(p, &e2, 10);
+            if (e2 == p)
+                fail(line_num, "invalid topology (expected numbers separated by '->')");
+            if (n_dims >= MAX_TRANS + 1)
+                fail(line_num, "too many layers (max 4 hidden layers)");
+            dims[n_dims++] = (int)d;
+            p = e2;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '\0') break;
+            if (p[0] == '-' && p[1] == '>') {
+                p += 2;
+                while (*p == ' ' || *p == '\t') p++;
+                continue;
+            }
+            fail(line_num, "expected '->' between topology dimensions");
+        }
+        if (n_dims < 2)
+            fail(line_num, "topology needs at least [in -> out]");
+
+        /* Optional activation keyword after the closing bracket */
+        char* rest = close + 1;
+        trim(rest);
+        Activation act = ACT_SIGMOID;
+        if (rest[0] != '\0') {
+            if (strcmp(rest, "sigmoid") == 0)      act = ACT_SIGMOID;
+            else if (strcmp(rest, "relu") == 0)    act = ACT_RELU;
+            else if (strcmp(rest, "tanh") == 0)    act = ACT_TANH;
+            else
+                fail(line_num, "unknown activation (use sigmoid, relu, or tanh)");
+        }
+
+        init_africa(dims, n_dims, act, line_num);
+        return;
+    }
+
+    /* reset Africa -- zero the recurrent state */
+    if (strcmp(line, "reset Africa") == 0) {
+        if (!africa.initialized)
+            fail(line_num, "Africa must be initialized before reset");
+        memset(africa.state, 0, sizeof(africa.state));
+        printf("[Africa] context state reset\n");
         return;
     }
 
@@ -482,78 +755,171 @@ static void execute_line(char* line, int line_num) {
         return;
     }
 
-    /* train Africa(inputs, targets) epochs=N lr=F */
+    /* train Africa(X, Y) epochs=N lr=F [stateful] */
     if (strncmp(line, "train Africa", 12) == 0) {
         char* lp = strchr(line, '(');
+        if (lp == NULL)
+            fail(line_num, "syntax: train Africa(inputs, targets) epochs=N lr=F [stateful]");
+
+        char* comma = strchr(lp, ',');
+        char* rparen = strchr(lp, ')');
+        if (comma == NULL || rparen == NULL || comma > rparen)
+            fail(line_num, "syntax: train Africa(inputs, targets) epochs=N lr=F [stateful]");
+
         char x_name[MAX_NAME], y_name[MAX_NAME];
-        int epochs = 0;
-        double lr = 0.0;
-        if (lp == NULL ||
-            sscanf(lp, "(%63[^,], %63[^)]) epochs=%d lr=%lf",
-                   x_name, y_name, &epochs, &lr) != 4)
-            fail(line_num, "syntax: train Africa(inputs, targets) epochs=N lr=F");
+        int xlen = (int)(comma - (lp + 1));
+        if (xlen >= MAX_NAME) xlen = MAX_NAME - 1;
+        memcpy(x_name, lp + 1, (size_t)xlen);
+        x_name[xlen] = '\0';
         trim(x_name);
+
+        int ylen = (int)(rparen - (comma + 1));
+        if (ylen >= MAX_NAME) ylen = MAX_NAME - 1;
+        memcpy(y_name, comma + 1, (size_t)ylen);
+        y_name[ylen] = '\0';
         trim(y_name);
+
+        if (x_name[0] == '\0' || y_name[0] == '\0')
+            fail(line_num, "empty dataset variable name");
+
+        int epochs = -1;
+        double lr = -1.0;
+        int stateful = 0;
+        char* tok = strtok(rparen + 1, " \t");
+        while (tok != NULL) {
+            if (strncmp(tok, "epochs=", 7) == 0 && tok[7] != '\0') {
+                char* e2 = NULL;
+                long v = strtol(tok + 7, &e2, 10);
+                if (*e2 != '\0')
+                    fail(line_num, "invalid epochs value");
+                epochs = (int)v;
+            } else if (strncmp(tok, "lr=", 3) == 0 && tok[3] != '\0') {
+                double v;
+                if (!try_parse_number(tok + 3, &v))
+                    fail(line_num, "invalid lr value");
+                lr = v;
+            } else if (strcmp(tok, "stateful") == 0) {
+                stateful = 1;
+            } else {
+                fail(line_num, "unknown train option (use epochs=N, lr=F, stateful)");
+            }
+            tok = strtok(NULL, " \t");
+        }
+        if (epochs < 1 || lr < 0.0)
+            fail(line_num, "syntax: train Africa(inputs, targets) epochs=N lr=F [stateful]");
 
         TensorVar* X = find_var(x_name);
         TensorVar* Y = find_var(y_name);
         if (X == NULL || Y == NULL)
             fail(line_num, "undefined dataset variable in train command");
 
-        train_africa(X, Y, epochs, lr, line_num);
+        train_africa(X, Y, epochs, lr, stateful, line_num);
         return;
     }
 
-    /* predict Africa([..]) -> var */
+    /* predict Africa([..]) -> var [stateful] */
     if (strncmp(line, "predict Africa", 14) == 0) {
         if (!africa.initialized)
             fail(line_num, "Africa must be initialized before predict");
 
         char* arrow = strstr(line, "->");
         if (arrow == NULL)
-            fail(line_num, "syntax: predict Africa([..]) -> var");
+            fail(line_num, "syntax: predict Africa([..]) -> var [stateful]");
 
-        double in_buf[MAX_IN];
-        int count = parse_array(line, in_buf, MAX_IN, line_num);
+        double in_buf[MAX_DIM];
+        int count = parse_array(line, in_buf, MAX_DIM, line_num);
         if (count < 0)
-            fail(line_num, "syntax: predict Africa([..]) -> var");
-        if (count != africa.in_size)
+            fail(line_num, "syntax: predict Africa([..]) -> var [stateful]");
+        if (count != africa.dims[0])
             fail(line_num, "input size does not match Africa's architecture");
 
+        /* Result name + optional stateful flag */
+        char* p = arrow + 2;
+        trim(p);
         char out_name[MAX_NAME];
-        copy_name(out_name, arrow + 2);
+        int stateful = 0;
+        char* sp = strchr(p, ' ');
+        if (sp != NULL) {
+            int nlen = (int)(sp - p);
+            if (nlen >= MAX_NAME) nlen = MAX_NAME - 1;
+            memcpy(out_name, p, (size_t)nlen);
+            out_name[nlen] = '\0';
+            char* opt = sp + 1;
+            trim(opt);
+            if (strcmp(opt, "stateful") == 0) {
+                stateful = 1;
+            } else {
+                fail(line_num, "predict option must be 'stateful'");
+            }
+        } else {
+            copy_name(out_name, p);
+        }
         trim(out_name);
         if (out_name[0] == '\0')
             fail(line_num, "missing result variable name");
 
-        double hidden[MAX_HID], output[MAX_OUT];
-        forward_pass(in_buf, hidden, output);
+        if (stateful && africa.n_dims < 3)
+            fail(line_num, "stateful predict requires at least one hidden layer");
+
+        double act_buf[MAX_TRANS + 1][MAX_DIM];
+        forward(in_buf, act_buf, stateful);
+        if (stateful)
+            for (int q = 0; q < africa.dims[1]; q++)
+                africa.state[q] = act_buf[1][q];
 
         TensorVar* res = get_or_create_var(out_name);
-        for (int o = 0; o < africa.out_size; o++)
-            res->values[o] = output[o];
-        res->length = africa.out_size;
+        int n_out = africa.dims[africa.n_dims - 1];
+        for (int o = 0; o < n_out; o++)
+            res->values[o] = act_buf[africa.n_dims - 1][o];
+        res->length = n_out;
         return;
     }
 
-    /* speak <var> */
+    /* speak <name> [max=N] */
     if (strncmp(line, "speak ", 6) == 0) {
+        char* p = line + 6;
+        trim(p);
+        if (p[0] == '\0')
+            fail(line_num, "missing variable name");
+
         char name[MAX_NAME];
-        copy_name(name, line + 6);
+        int max_out = 0;  /* 0 = no limit */
+        char* sp = strchr(p, ' ');
+        if (sp != NULL) {
+            int nlen = (int)(sp - p);
+            if (nlen >= MAX_NAME) nlen = MAX_NAME - 1;
+            memcpy(name, p, (size_t)nlen);
+            name[nlen] = '\0';
+            char* opt = sp + 1;
+            trim(opt);
+            if (strncmp(opt, "max=", 4) != 0 || opt[4] == '\0')
+                fail(line_num, "speak option must be max=N (N >= 1)");
+            char* e2 = NULL;
+            long m = strtol(opt + 4, &e2, 10);
+            if (*e2 != '\0' || m < 1)
+                fail(line_num, "max must be an integer >= 1");
+            max_out = (int)m;
+        } else {
+            copy_name(name, p);
+        }
         trim(name);
 
         TensorVar* v = find_var(name);
         if (v == NULL || v->length == 0)
             fail(line_num, "unknown or empty variable");
 
+        int limit = v->length;
+        if (max_out > 0 && limit > max_out) limit = max_out;
+
         printf("[Africa -> %s] ", name);
-        if (v->length == 1) {
+        if (limit == 1) {
             printf("%.4f\n", v->values[0]);
         } else {
             printf("[");
-            for (int i = 0; i < v->length; i++)
+            for (int i = 0; i < limit; i++)
                 printf("%.4f%s", v->values[i],
-                       (i < v->length - 1) ? ", " : "");
+                       (i < limit - 1) ? ", " : "");
+            if (v->length > limit) printf(", ...");
             printf("]\n");
         }
         return;
@@ -577,7 +943,8 @@ static void execute_line(char* line, int line_num) {
             fail(line_num, "could not write brain file");
         }
         fclose(f);
-        printf("[Africa] saved weights to '%s'\n", q1 + 1);
+        printf("[Africa] saved weights to '%s' (%lu bytes)\n",
+               q1 + 1, (unsigned long)sizeof(AfricaBrain));
         return;
     }
 
@@ -592,29 +959,94 @@ static void execute_line(char* line, int line_num) {
         FILE* f = fopen(q1 + 1, "rb");
         if (f == NULL) fail(line_num, "could not open brain file");
 
+        /* Size-check first so old-format brains get a clear message */
+        fseek(f, 0, SEEK_END);
+        long file_size = ftell(f);
+        fclose(f);
+        if (file_size < (long)sizeof(AfricaBrain)) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "brain file is from an older version or truncated "
+                     "(%ld bytes, expected at least %lu) -- retrain and re-save",
+                     file_size, (unsigned long)sizeof(AfricaBrain));
+            fail(line_num, msg);
+        }
+
+        f = fopen(q1 + 1, "rb");
+        if (f == NULL) fail(line_num, "could not re-open brain file");
         AfricaBrain loaded;
         if (fread(&loaded, sizeof(loaded), 1, f) != 1) {
             fclose(f);
-            fail(line_num, "corrupted or truncated brain file");
+            fail(line_num, "corrupted brain file (could not read)");
         }
         fclose(f);
 
         /* Validate the file before trusting it */
+        if (loaded.magic != BRAIN_MAGIC || loaded.version != BRAIN_VERSION)
+            fail(line_num, "not a compatible brain file (v0.1/v0.2 brains are "
+                           "incompatible -- retrain and re-save)");
         if (!loaded.initialized ||
-            loaded.in_size  <= 0 || loaded.in_size  > MAX_IN ||
-            loaded.hid_size <= 0 || loaded.hid_size > MAX_HID ||
-            loaded.out_size <= 0 || loaded.out_size > MAX_OUT)
+            loaded.n_dims < 2 || loaded.n_dims > MAX_TRANS + 1)
             fail(line_num, "file is not a valid Africa brain");
+        for (int i = 0; i < loaded.n_dims; i++)
+            if (loaded.dims[i] < 1 || loaded.dims[i] > MAX_DIM)
+                fail(line_num, "file is not a valid Africa brain (layer size out of range)");
+        if (loaded.activation < ACT_SIGMOID || loaded.activation > ACT_TANH)
+            fail(line_num, "file is not a valid Africa brain (unknown activation)");
 
         africa = loaded;
-        printf("[Africa] loaded weights from '%s' [%d -> %d -> %d]\n",
-               q1 + 1, africa.in_size, africa.hid_size, africa.out_size);
+        printf("[Africa] loaded weights from '%s' [%d -> %d -> %d] (%s)\n",
+               q1 + 1,
+               africa.dims[0],
+               (africa.n_dims > 2) ? africa.dims[1] : 0,
+               africa.dims[africa.n_dims - 1],
+               act_name((Activation)africa.activation));
         return;
     }
 
     /* load_csv <X>, <Y> "<file>" <num_input_cols> */
     if (strncmp(line, "load_csv ", 9) == 0) {
         load_csv_cmd(line, line_num);
+        return;
+    }
+
+    /* stream Africa "file" [steps=N] [lr=F] [learn] */
+    if (strncmp(line, "stream Africa ", 14) == 0) {
+        char* q1 = strchr(line, '"');
+        char* q2 = (q1 != NULL) ? strchr(q1 + 1, '"') : NULL;
+        if (q1 == NULL || q2 == NULL)
+            fail(line_num, "syntax: stream Africa \"file\" [steps=N] [lr=F] [learn]");
+        *q2 = '\0';
+        const char* filename = q1 + 1;
+        if (filename[0] == '\0')
+            fail(line_num, "empty filename");
+
+        long max_steps = 1000000;   /* default: one million steps */
+        double lr = 0.05;           /* default learning rate */
+        int learn = 0;
+
+        char* tok = strtok(q2 + 1, " \t");
+        while (tok != NULL) {
+            if (strncmp(tok, "steps=", 6) == 0 && tok[6] != '\0') {
+                char* e2 = NULL;
+                long v = strtol(tok + 6, &e2, 10);
+                if (*e2 != '\0' || v < 1 || v > MAX_STREAM)
+                    fail(line_num, "steps must be between 1 and 100000000");
+                max_steps = v;
+            } else if (strncmp(tok, "lr=", 3) == 0 && tok[3] != '\0') {
+                double v;
+                if (!try_parse_number(tok + 3, &v) || !(v > 0.0))
+                    fail(line_num, "lr must be a positive number");
+                lr = v;
+            } else if (strcmp(tok, "learn") == 0) {
+                learn = 1;
+            } else {
+                fail(line_num, "unknown stream option (use steps=N, lr=F, learn)");
+            }
+            tok = strtok(NULL, " \t");
+        }
+
+        stream_context(filename, max_steps, lr, learn, line_num);
         return;
     }
 

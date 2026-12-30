@@ -29,9 +29,21 @@ jobs:
       - name: Africa learns from a real CSV dataset (Iris)
         run: |
           ./anaf africa/models/iris/train.anaf | tee iris_out.txt
-          grep -E "setosa\] \[0\.9" iris_out.txt
+          grep -E "setosa\] \[(0\.9|1\.0)" iris_out.txt
           grep -E "versicolor\] \[[^]]*, (0\.9|1\.0)" iris_out.txt
           grep -E "virginica\] \[[^]]*, [^]]*, (0\.9|1\.0)" iris_out.txt
+
+      - name: Deep ReLU network classifies Iris (v0.3)
+        run: |
+          ./anaf africa/models/iris_relu/train.anaf | tee iris_relu_out.txt
+          grep -E "setosa\] \[(0\.9|1\.0)" iris_relu_out.txt
+          grep -E "versicolor\] \[[^]]*, (0\.9|1\.0)" iris_relu_out.txt
+          grep -E "virginica\] \[[^]]*, [^]]*, (0\.9|1\.0)" iris_relu_out.txt
+
+      - name: Recurrent streaming learns in O(1) RAM (v0.3)
+        run: |
+          ./anaf africa/models/context/stream_demo.anaf | tee stream_out.txt
+          grep -E "recent loss=0\.0[0-7]" stream_out.txt
 
       - name: Trained brain persists across processes
         run: |
@@ -44,3 +56,4 @@ jobs:
           ./anaf lang/tests/invalid_dimension.anaf && exit 1 || true
           ./anaf lang/tests/invalid_tensor.anaf && exit 1 || true
           ./anaf lang/tests/invalid_csv.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_activation.anaf && exit 1 || true
