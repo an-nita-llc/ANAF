@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.6 (words: Africa answers questions)
+
+### Added
+
+- **`load_vocab "<file>"`** — loads two-section word/answer tables (`[words]` + `[answers]`, contiguous ids, letters-only words, strict limits) into static engine tables.
+- **`qa Africa`** — interactive word-level question answering: questions are tokenized into multi-hot bag-of-words vectors, a stateless forward pass scores every answer, the best is printed with its confidence; below a 30% confidence floor Africa prints the fallback answer (convention: last vocabulary entry) instead of guessing; zero-known-word questions get a canned hint.
+- **Knowledge-base pipeline** — `tools/build_qa_dataset.ps1` compiles a curated Liberia/Africa KB (14 answers, 62 words, 49 training rows including all-zero fallback rows) into `africa/datasets/qa/africa_qa.vocab` + `africa_qa_train.csv` + held-out `africa_qa_test.txt`.
+- **`africa/models/qa/qa.anaf`** — trains `[62 -> 48 -> 14]` to loss 0.000179, then enters Q&A mode.
+- **`tools/test_qa.ps1`** — honest held-out evaluation: **10/10** unseen phrasings answered correctly, including the out-of-domain fallback case.
+- **CI**: live QA gate asserting factual answers, the greeting, and the fallback.
+- Limits: `MAX_CSV_COLS` raised 64 → 96 (wide multi-hot Q&A rows); new `MAX_ANSWERS` (16), `MAX_WORD_LEN` (24), `MAX_ANSWER_LEN` (160).
+
+### Verified
+
+- QA session: factual questions at 99% confidence; "boiling point of water" → honest fallback; unknown words → hint; held-out accuracy 10/10.
+- Full regression suite green on the portable PRNG.
+
 ## [Unreleased] — v0.5 part 1b (web chat interface + design system + World Bank source)
 
 ### Added

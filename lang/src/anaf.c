@@ -6,7 +6,7 @@
  *  (.anaf) language. Zero external dependencies: standard C
  *  only (stdio, stdlib, string, math, ctype).
  *
- *  Feature highlights (v0.3 - v0.5):
+ *  Feature highlights (v0.3 - v0.6):
  *    - Multi-hidden-layer networks:  init Africa [4 -> 8 -> 4 -> 3]
  *    - Selectable hidden activation: sigmoid (default), relu, tanh
  *    - Recurrent state (Elman): stateful train/predict + disk
@@ -17,6 +17,8 @@
  *      static HTML page with a live in-browser playground
  *    - Conversation: chat Africa -- interactive stdin/stdout loop
  *      with recurrent memory carried across turns (v0.5)
+ *    - Question answering: load_vocab + qa Africa -- word-level
+ *      neural retrieval over a curated knowledge base (v0.6)
  *
  *  Design pillars (unchanged since v0.1):
  *    - Static arena memory, strict bounds checking everywhere
@@ -34,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.5"
+#define ANAF_VERSION "0.6"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -43,7 +45,10 @@
 #define MAX_DIM       64      /* max neurons in any one layer     */
 #define MAX_TRANS     5       /* max weight matrices: up to 4 hidden layers */
 #define MAX_LINE      512     /* source line buffer               */
-#define MAX_CSV_COLS  64      /* max columns per CSV row          */
+#define MAX_CSV_COLS  96      /* max columns per CSV row          */
+#define MAX_WORD_LEN  24      /* max vocabulary word length       */
+#define MAX_ANSWER_LEN 160    /* max Q&A answer text length       */
+#define MAX_ANSWERS   16      /* max Q&A answers (output layer)   */
 #define MAX_STREAM    100000000L  /* hard cap on streamed steps  */
 
 /* ---- Brain file format (versioned, magic-prefixed) ---- */
@@ -83,6 +88,12 @@ static TensorVar   vars[MAX_VARS];
 static int         var_count = 0;
 static AfricaBrain africa;
 static double      last_loss = -1.0;  /* final epoch loss of the most recent train */
+
+/* Word Q&A tables (v0.6), loaded by load_vocab */
+static char vocab_words[MAX_DIM][MAX_WORD_LEN];
+static int  vocab_n = 0;
+static char vocab_answers[MAX_ANSWERS][MAX_ANSWER_LEN];
+static int  vocab_ans_n = 0;
 
 /* ------------------------------------------------------------------ */
 /*  Small utilities                                                     */
@@ -615,8 +626,11 @@ static void load_csv_cmd(char* line, int line_num) {
             trim(tok);
             if (*tok != '\0') {
                 if (nf >= MAX_CSV_COLS) {
+                    char cmsg[96];
+                    snprintf(cmsg, sizeof(cmsg),
+                             "CSV row has too many columns (max %d)", MAX_CSV_COLS);
                     fclose(f);
-                    fail(line_num, "CSV row has too many columns (max 64)");
+                    fail(line_num, cmsg);
                 }
                 if (!try_parse_number(tok, &fields[nf])) bad = 1;
                 nf++;
@@ -1342,6 +1356,237 @@ static void chat_cmd(int line_num) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Word Q&A (v0.6)                                                     */
+/*                                                                      */
+/*  load_vocab "<file>" reads a two-section vocabulary file:            */
+/*                                                                      */
+/*    [words]                                                           */
+/*    0 what                                                            */
+/*    1 is                                                              */
+/*    [answers]                                                         */
+/*    0 monrovia is the capital of liberia                              */
+/*                                                                      */
+/*  Ids must be contiguous from 0 inside each section. Vocabulary      */
+/*  words are letters only (lowercased on load); answers are free      */
+/*  text shown to the user. Limits: < MAX_DIM words, < MAX_ANSWERS     */
+/*  answers, < MAX_WORD_LEN per word, < MAX_ANSWER_LEN per answer.     */
+/* ------------------------------------------------------------------ */
+
+static void load_vocab_cmd(char* line, int line_num) {
+    char* p = line + 11; /* skip "load_vocab " */
+
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: load_vocab \"vocab.txt\"");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0')
+        fail(line_num, "empty filename");
+
+    FILE* f = fopen(filename, "r");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open vocabulary file '%s'", filename);
+        fail(line_num, msg);
+    }
+
+    vocab_n = 0;
+    vocab_ans_n = 0;
+    int in_answers = 0;
+    char buf[MAX_LINE];
+
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        char* nl = strpbrk(buf, "\r\n");
+        if (nl != NULL) *nl = '\0';
+
+        char work[MAX_LINE];
+        strcpy(work, buf);
+        trim(work);
+        if (work[0] == '\0' || work[0] == '#') continue;
+
+        /* Section headers */
+        if (work[0] == '[') {
+            if (strcmp(work, "[words]") == 0) {
+                in_answers = 0;
+            } else if (strcmp(work, "[answers]") == 0) {
+                in_answers = 1;
+            } else {
+                fclose(f);
+                fail(line_num, "vocabulary section must be [words] or [answers]");
+            }
+            continue;
+        }
+
+        /* id<TAB>text */
+        char* tab = strchr(work, '\t');
+        if (tab == NULL) {
+            fclose(f);
+            fail(line_num, "expected TAB between id and text in vocabulary file");
+        }
+        *tab = '\0';
+        char* text = tab + 1;
+
+        char* e2 = NULL;
+        long id = strtol(work, &e2, 10);
+        if (e2 == work || *e2 != '\0' || id < 0) {
+            fclose(f);
+            fail(line_num, "invalid id in vocabulary file (expected non-negative integer)");
+        }
+
+        if (!in_answers) {
+            if (id != vocab_n || id >= MAX_DIM) {
+                fclose(f);
+                fail(line_num, "word ids must be contiguous from 0 (max 63 words)");
+            }
+            trim(text);
+            if (text[0] == '\0') {
+                fclose(f);
+                fail(line_num, "empty word in vocabulary");
+            }
+            if ((int)strlen(text) >= MAX_WORD_LEN) {
+                fclose(f);
+                fail(line_num, "word too long (max 23 characters)");
+            }
+            for (char* c = text; *c != '\0'; c++) {
+                if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+                else if (*c < 'a' || *c > 'z') {
+                    fclose(f);
+                    fail(line_num, "vocabulary words may contain letters only (a-z)");
+                }
+            }
+            strcpy(vocab_words[vocab_n], text);
+            vocab_n++;
+        } else {
+            if (id != vocab_ans_n || id >= MAX_ANSWERS) {
+                fclose(f);
+                fail(line_num, "answer ids must be contiguous from 0 (max 15 answers)");
+            }
+            trim(text);
+            if (text[0] == '\0') {
+                fclose(f);
+                fail(line_num, "empty answer in vocabulary");
+            }
+            if ((int)strlen(text) >= MAX_ANSWER_LEN) {
+                fclose(f);
+                fail(line_num, "answer too long (max 159 characters)");
+            }
+            strcpy(vocab_answers[vocab_ans_n], text);
+            vocab_ans_n++;
+        }
+    }
+    fclose(f);
+
+    if (vocab_n == 0 || vocab_ans_n == 0)
+        fail(line_num, "vocabulary file loaded no words or no answers");
+
+    printf("[anaf] loaded vocabulary: %d words, %d answers\n", vocab_n, vocab_ans_n);
+}
+
+/* qa Africa -- interactive word-level question answering.
+ *
+ * Each typed question is tokenized into letter runs, lowercased,
+ * mapped to vocabulary ids, and turned into a multi-hot bag-of-
+ * words vector (unknown words are ignored). A stateless forward
+ * pass scores all known answers; the best one is printed with its
+ * confidence. Ends on 'quit', 'exit', or end-of-input. */
+static void qa_chat_cmd(int line_num) {
+    if (!africa.initialized)
+        fail(line_num, "Africa must be trained (or a brain loaded) before qa");
+    if (vocab_n == 0)
+        fail(line_num, "load_vocab \"...\" must be called before qa Africa (no vocabulary)");
+    if (africa.dims[0] != vocab_n) {
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "vocabulary has %d words but Africa expects %d inputs -- "
+                 "init Africa [%d -> ...] must match the vocabulary size",
+                 vocab_n, africa.dims[0], vocab_n);
+        fail(line_num, msg);
+    }
+    int n_out = africa.dims[africa.n_dims - 1];
+    if (n_out != vocab_ans_n) {
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "vocabulary has %d answers but Africa has %d outputs -- they must match",
+                 vocab_ans_n, n_out);
+        fail(line_num, msg);
+    }
+
+    printf("[africa] Q&A mode -- ask a question in words (%d-word vocabulary). 'quit' to end.\n",
+           vocab_n);
+
+    char line[MAX_LINE];
+    double in_buf[MAX_DIM];
+    double act_buf[MAX_TRANS + 1][MAX_DIM];
+    int n_trans = africa.n_dims - 1;
+
+    for (;;) {
+        printf("[you] > ");
+        fflush(stdout);
+        if (fgets(line, sizeof(line), stdin) == NULL) {
+            printf("[africa] end of input -- bye.\n");
+            break;
+        }
+        trim(line);
+        if (line[0] == '\0') continue;
+        if (strcmp(line, "quit") == 0 || strcmp(line, "exit") == 0) {
+            printf("[africa] bye.\n");
+            break;
+        }
+
+        /* Tokenize: maximal letter runs, lowercased, looked up */
+        for (int i = 0; i < vocab_n; i++) in_buf[i] = 0.0;
+        int found = 0;
+        char* p = line;
+        while (*p != '\0') {
+            if (isalpha((unsigned char)*p)) {
+                char w[MAX_WORD_LEN];
+                int wl = 0;
+                while (isalpha((unsigned char)*p) && wl < MAX_WORD_LEN - 1) {
+                    w[wl++] = (char)tolower((unsigned char)*p);
+                    p++;
+                }
+                w[wl] = '\0';
+                for (int i = 0; i < vocab_n; i++) {
+                    if (strcmp(vocab_words[i], w) == 0) {
+                        in_buf[i] = 1.0;
+                        found++;
+                        break;
+                    }
+                }
+            } else {
+                p++;
+            }
+        }
+
+        if (found == 0) {
+            printf("[africa] I do not know those words -- try: capital, flag, language, ");
+            printf("independence, currency, rivers, mountains, desert, or hello.\n");
+            continue;
+        }
+
+        forward(in_buf, act_buf, 0);
+
+        int best = 0;
+        double bv = -1.0;
+        for (int o = 0; o < n_out; o++) {
+            if (act_buf[n_trans][o] > bv) { bv = act_buf[n_trans][o]; best = o; }
+        }
+
+        /* Low confidence -> honest fallback instead of a weak guess.
+         * Convention (enforced by tools/build_qa_dataset.ps1): the
+         * LAST answer in the vocabulary is the fallback. */
+        if (bv < 0.30) {
+            printf("[africa] %s\n", vocab_answers[vocab_ans_n - 1]);
+            continue;
+        }
+        printf("[africa] %s  (%.0f%% confident)\n", vocab_answers[best], bv * 100.0);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /*  Interpreter: one command per line                                   */
 /* ------------------------------------------------------------------ */
 
@@ -1763,6 +2008,18 @@ static void execute_line(char* line, int line_num) {
     /* chat Africa -- interactive conversation loop (stdin <-> Africa) */
     if (strcmp(line, "chat Africa") == 0) {
         chat_cmd(line_num);
+        return;
+    }
+
+    /* load_vocab "<file>" -- word/answer tables for qa Africa */
+    if (strncmp(line, "load_vocab ", 11) == 0) {
+        load_vocab_cmd(line, line_num);
+        return;
+    }
+
+    /* qa Africa -- interactive word-level question answering */
+    if (strcmp(line, "qa Africa") == 0) {
+        qa_chat_cmd(line_num);
         return;
     }
 

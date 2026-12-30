@@ -73,6 +73,14 @@ jobs:
           printf '0.5\nquit\n' | ./anaf africa/models/chat/demo.anaf | tee chat_out.txt
           grep -E "\[Africa\] [0-9-]" chat_out.txt
 
+      - name: Africa answers word questions (v0.6)
+        run: |
+          printf 'what is the capital of liberia\nwhen did liberia gain independence\nhello\nwhat is the boiling point of water\nquit\n' | ./anaf africa/models/qa/qa.anaf | tee qa_out.txt
+          grep -q "monrovia is the capital of liberia" qa_out.txt
+          grep -q "liberia gained independence in 1847" qa_out.txt
+          grep -q "i am africa" qa_out.txt
+          grep -q "i do not know that yet" qa_out.txt
+
       - name: Trained brain persists across processes
         run: |
           ./anaf africa/models/xor/verify.anaf | tee verify_out.txt

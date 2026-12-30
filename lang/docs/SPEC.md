@@ -80,7 +80,7 @@ Rules:
 - Every data row must have the same column count as the first data row.
 - Every field must pass strict number parsing; otherwise loading fails and the offending CSV line is reported.
 - At least one target column is required (`num_input_cols` < total columns).
-- Limits: max 64 columns per row; results must fit within `MAX_TENSOR` (4096 elements each).
+- Limits: max 96 columns per row; results must fit within `MAX_TENSOR` (4096 elements each).
 
 > **Note:** `.anaf` handles numbers only. Categorical labels (e.g. species names) must be encoded numerically before loading — one-hot encoding is the standard approach. See `africa/datasets/README.md`.
 
@@ -124,6 +124,35 @@ Starts an **interactive conversation** on stdin/stdout: each line the user types
 - Input errors inside the loop are reported and the conversation continues — the one place fail-fast is deliberately relaxed for user experience.
 - Run `reset Africa` before chatting for a fresh memory.
 
+### 3.13 `load_vocab "<file>"`
+
+Loads the word/answer tables used by `qa Africa` (v0.6 word Q&A). Plain-text file with two sections; `#` comments and blank lines are allowed:
+
+```text
+[words]
+0 what
+1 is
+[answers]
+0 monrovia is the capital of liberia
+```
+
+- Ids must be **contiguous from 0** within each section.
+- Vocabulary words: letters only (`a-z`, case-insensitive; lowercased on load), max 23 characters, fewer than 64 words.
+- Answers: free text up to 159 characters, fewer than 16 answers.
+- On success prints `[anaf] loaded vocabulary: W words, A answers`.
+
+### 3.14 `qa Africa`
+
+Interactive **word-level question answering** (v0.6):
+
+1. Each typed question is tokenized into maximal letter runs, lowercased, and looked up in the loaded vocabulary — unknown words are ignored.
+2. Known words form a **multi-hot bag-of-words** input vector. A question with zero known words gets a canned hint instead of a network call.
+3. A stateless forward pass scores every answer; the best is printed with its confidence percentage.
+4. **Confidence floor:** if the best score is below 30%, Africa prints the fallback answer instead of guessing — by convention the **last** answer in the vocabulary is the fallback (enforced by `tools/build_qa_dataset.ps1`).
+5. Ends on `quit`, `exit`, or end-of-input.
+
+Requirements: a trained (or loaded) brain whose input dimension equals the vocabulary size and whose output dimension equals the answer count. Tooling: `tools/build_qa_dataset.ps1` generates the vocab + training CSV from a knowledge base; `tools/test_qa.ps1` runs the held-out evaluation.
+
 ## 4. Static Memory Limits
 
 | Constant    | Value   | Meaning                              |
@@ -134,7 +163,10 @@ Starts an **interactive conversation** on stdin/stdout: each line the user types
 | `MAX_DIM`   | 64      | max neurons in any one layer         |
 | `MAX_TRANS` | 5       | max weight matrices (up to 4 hidden layers) |
 | `MAX_LINE`  | 512     | source line buffer                   |
-| `MAX_CSV_COLS` | 64   | columns per CSV row                  |
+| `MAX_CSV_COLS` | 96   | columns per CSV row                  |
+| `MAX_WORD_LEN` | 24  | vocabulary word buffer               |
+| `MAX_ANSWER_LEN` | 160 | Q&A answer text buffer            |
+| `MAX_ANSWERS` | 16    | Q&A answers                          |
 | `MAX_STREAM`| 100,000,000 | hard cap on streamed steps       |
 
 The interpreter's total memory is fixed at compile time (~2.2 MB of static data, dominated by the 64-variable arena; untouched pages cost no physical RAM). No allocator is ever invoked at runtime.
@@ -154,10 +186,12 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `predict` input size mismatch or unknown predict options
 - `speak` with a missing name or invalid `max=` option
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
-- `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
+- `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 96 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 - `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
 - `export_web`: missing or unquoted `title`, unknown options, invalid theme/layout/accent, over-long values, unterminated quotes, labels failing the strict whitelist, `chat` layout without a hidden layer, or a non-existent output folder
 - `chat`: brain not initialized, or no hidden layer for recurrent memory
+- `load_vocab`: unopenable file, unknown section, invalid or non-contiguous ids, non-letter words, word/answer too long or too numerous, empty vocabulary
+- `qa`: brain not trained, vocabulary not loaded, or vocabulary size mismatched against the network dimensions
 
 ## 6. Security Invariants
 
@@ -192,7 +226,7 @@ program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
               | load_csv_stmt | stream_stmt | reset_stmt | export_stmt
-              | chat_stmt
+              | chat_stmt | load_vocab_stmt | qa_stmt
 init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" [ "sigmoid" | "relu" | "tanh" ]
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
@@ -211,6 +245,8 @@ export_stmt ::= "export_web" STRING "title=" STRING [ "tagline=" STRING ]
                 [ "link_text=" STRING ] [ "labels=" STRING ]
                 [ "input_labels=" STRING ]
 chat_stmt   ::= "chat" "Africa"
+load_vocab_stmt ::= "load_vocab" STRING
+qa_stmt     ::= "qa" "Africa"
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

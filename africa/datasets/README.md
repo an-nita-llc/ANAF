@@ -13,6 +13,9 @@ Real-world training datasets for Africa.
 | `african_macro/scaling_params.json` | Min/max metadata for inference-time normalization of real-world inputs. |
 | `african_macro/liberia_indicators_norm.csv` | Liberia annual GDP growth + inflation, 2002-2024 (World Bank, CC-BY 4.0), normalized. |
 | `african_macro/liberia_scaling_params.json` | Min/max metadata for the Liberia indicators. |
+| `qa/africa_qa.vocab` | Generated word/answer tables for `qa Africa` (62 words, 14 answers). |
+| `qa/africa_qa_train.csv` | Generated multi-hot training rows (49 rows × 76 columns). |
+| `qa/africa_qa_test.txt` | Held-out questions for honest evaluation (`tools/test_qa.ps1`). |
 | `SOURCES.md` | Every dataset: exact URL, retrieval date, license. |
 
 ## The ingestion pipeline

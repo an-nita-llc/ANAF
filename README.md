@@ -20,6 +20,7 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **Unbounded Context, Constant Memory** — `stream Africa` pushes files of any length through a fixed-size recurrent state: 1,000,000+ steps in seconds, O(1) RAM.
 - **The Language Builds the Website** — `export_web` bakes Africa's trained weights into one static HTML file with a live in-browser playground: host it anywhere, even GitHub Pages.
 - **It Talks Back** — `chat Africa` opens an interactive conversation in your terminal, and `export_web ... layout="chat"` ships that same conversation to the web: bubbles, turn-by-turn input, and recurrent memory running entirely in the visitor's browser.
+- **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base, with an honest confidence floor and held-out-tested generalization (10/10 unseen phrasings).
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
 - **Fully Transparent** — every weight and every learning rule is visible. No black boxes.
@@ -68,7 +69,7 @@ Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.a
 And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
 
 ```text
-[Africa] streamed 72131 steps from 'lang/src/anaf.c': recent loss=0.014839 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+[Africa] streamed 81951 steps from 'lang/src/anaf.c': recent loss=0.014868 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
 ```
 
 Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles.
@@ -114,6 +115,22 @@ The page lives at `https://an-nita-llc.github.io/ANAF/` — plus `iris.html`, th
 ```
 
 A second generated page — `docs/iris.html` (light theme, species + measurement labels) — classifies flowers live at `https://an-nita-llc.github.io/ANAF/iris.html`.
+
+### Africa answers questions (v0.6)
+
+The engine now understands **words**. `tools/build_qa_dataset.ps1` compiles a curated knowledge base (Liberia + Africa facts: 14 answers, 62-word vocabulary, 49 training rows) into a vocabulary file and a multi-hot training CSV; `africa/models/qa/qa.anaf` trains a small network to score answers; `qa Africa` holds an interactive Q&A session:
+
+```text
+[africa] Q&A mode -- ask a question in words (62-word vocabulary). 'quit' to end.
+[you] > what is the capital of liberia
+[africa] monrovia is the capital of liberia  (99% confident)
+[you] > hello
+[africa] hello! i am africa, a small neural network -- ask me about liberia or africa  (99% confident)
+[you] > what is the boiling point of water
+[africa] i do not know that yet -- ask about the capital flag language independence currency rivers mountains desert or say hello
+```
+
+**Honest boundaries:** Africa answers from the knowledge base it trained on. Questions it can't match confidently (below a 30% floor) get the honest fallback instead of a guess — and unknown words get a helpful hint. `tools/test_qa.ps1` measures **held-out accuracy on 10 unseen phrasings: 10/10**, including the fallback case. To teach Africa more, edit `$KB` in the builder and re-run it. (Open-ended generated answers are the v0.7 frontier: character tokenizer + generation.)
 
 ## Quickstart
 
@@ -187,6 +204,8 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `load Africa "<file>"` | Loads and validates a previously saved brain. |
 | `load_csv <X>, <Y> "<file>" <n>` | Loads a numeric CSV: first `n` columns → X tensor, remaining → Y tensor. Header row auto-detected. |
 | `chat Africa` | Interactive stdin/stdout conversation; the recurrent state carries memory across turns. |
+| `load_vocab "<file>"` | Loads word/answer tables for `qa Africa` (word-level Q&A). |
+| `qa Africa` | Interactive word-level question answering with confidence + honest fallback. |
 | `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: chat or card playground, 4 built-in themes + accent color, responsive design, optional labels. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
@@ -224,13 +243,16 @@ anaf/
 │   │   ├── chat/
 │   │   │   ├── demo.anaf          # Interactive conversation (recurrent memory)
 │   │   │   └── sine_sequence.csv  # Demo fixture: cyclic sequence to learn
-│   │   └── weather/
-│   │       └── predict_temp.anaf  # Real Monrovia weather: next-day temperature
+│   │   ├── weather/
+│   │   │   └── predict_temp.anaf  # Real Monrovia weather: next-day temperature
+│   │   └── qa/
+│   │       └── qa.anaf            # Word-level Q&A over a curated knowledge base
 │   ├── datasets/
 │   │   ├── SOURCES.md             # Every dataset: URL, retrieval date, license
 │   │   ├── iris.csv               # Fisher Iris (raw, with species label)
 │   │   ├── iris_onehot.csv        # Iris with one-hot-encoded targets
-│   │   └── african_macro/         # Monrovia weather 2024 (Open-Meteo, CC-BY 4.0)
+│   │   ├── qa/                    # Generated: vocab + train CSV + held-out tests
+│   │   └── african_macro/         # Monrovia weather + Liberia indicators
 │   └── docs/
 │       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── web/
@@ -240,7 +262,9 @@ anaf/
 │   ├── index.html                 # Generated landing page (GitHub Pages artifact)
 │   └── iris.html                  # Generated Iris demo page
 ├── tools/
-│   └── fetch_data.ps1             # Public dataset pipeline (fetch / clean / normalize)
+│   ├── fetch_data.ps1             # Public dataset pipeline (fetch / clean / normalize)
+│   ├── build_qa_dataset.ps1       # Builds the word Q&A knowledge base
+│   └── test_qa.ps1                # Honest held-out QA evaluation
 ├── .gitignore
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md                # Contributor guidelines & PR rules
@@ -261,8 +285,9 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 7. Exports the landing chat page and the Iris demo page, **asserting the conversation UI, recurrent-weight export, theme cycle, and labels are present**
 8. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
 9. Runs a piped `chat Africa` conversation and **asserts Africa responds**
-10. Verifies the saved brain loads and answers correctly in a fresh process
-11. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
+10. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
+11. Verifies the saved brain loads and answers correctly in a fresh process
+12. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
 
 ## Branch Model
 
@@ -277,7 +302,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.3** — Multi-hidden-layer networks; `sigmoid`/`relu`/`tanh` activations; recurrent state (`stateful` train/predict, `reset`); `stream Africa` (1M+ steps, O(1) RAM); `speak max=N` output budget; versioned brain files.
 - [x] **v0.4** — `export_web`: the language builds its own landing page — trained weights baked into one static HTML file with a live in-browser playground.
 - [x] **v0.5 (part 1)** — `chat Africa` conversational I/O with recurrent memory (terminal + **in-browser chat interface**); design system in the language (4 themes, accent colors, layouts, responsive CSS, labeled inputs/outputs); real-data pipeline (Monrovia weather via Open-Meteo + Liberia indicators via World Bank, normalized, license-documented).
-- [ ] **v0.5 (part 2)** — Character/subword tokenizer; GRU-style cells; mini-batching and learning-rate decay.
+- [x] **v0.6** — Word-level question answering: `load_vocab` + `qa Africa` neural retrieval over a curated Liberia/Africa knowledge base, confidence-floor honest fallback, held-out-tested generalization (10/10); dataset builder + evaluator tooling.
+- [ ] **v0.7** — Character-level tokenizer + answer generation (open-ended text); GRU-style cells; mini-batching and learning-rate decay; web Q&A mode.
 - [ ] **v0.6** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.7** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
