@@ -12,7 +12,7 @@
 
 ## 2. Lexical Structure
 
-- **Comments:** `//` runs to the end of the line. Allowed anywhere, including after a command.
+- **Comments:** `//` runs to the end of the line — except inside double-quoted strings, so URLs like `https://...` in quoted option values are protected. Allowed anywhere, including after a command.
 - **Numbers:** any token fully consumed by `strtod` (e.g. `3`, `-1.5`, `2e-3`, `.5`). Partial matches like `12abc` are rejected.
 - **Identifiers:** begin with a letter or `_`, continue with letters, digits, or `_`. Maximum 63 characters (longer names are truncated).
 - **Tensors:** `[n1, n2, n3, ...]` — comma-separated numbers, maximum 4096 elements.
@@ -98,6 +98,20 @@ Streams a file through Africa's fixed-size recurrent state in **O(1) RAM**: the 
 
 Zeros the recurrent state vector. Use to start a fresh context session without re-initializing the network.
 
+### 3.11 `export_web "<file>" title="..." [options...]`
+
+Generates a **single self-contained HTML page** with Africa's current (trained) weights baked in, plus a live playground that runs inference **in the visitor's browser** — no server, no dependencies, no network calls. Host the file anywhere (e.g. GitHub Pages from `docs/`).
+
+- Options (all quoted `key="value"`; values may contain spaces, including URLs):
+  - `title` — **required**; page heading and `<title>`
+  - `tagline` — subtitle under the heading
+  - `theme` — `"dark"` (default) or `"light"`
+  - `button` — playground button label (default `Ask Africa`)
+  - `link` / `link_text` — optional footer hyperlink
+- The output folder must already exist.
+- The page embeds the topology, the weights (10-decimal precision), and a small generated JavaScript forward pass. Inference is stateless feed-forward; recurrent state stays native.
+- **Security:** every script-supplied string is HTML-escaped before it reaches the page; only numbers are emitted into JavaScript. The generated page has no injection path from script content.
+
 ## 4. Static Memory Limits
 
 | Constant    | Value   | Meaning                              |
@@ -130,6 +144,7 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
 - `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 - `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
+- `export_web`: missing or unquoted `title`, unknown options, invalid theme, over-long values, unterminated quotes, or a non-existent output folder
 
 ## 6. Security Invariants
 
@@ -163,7 +178,7 @@ These invariants are the language's security model. Contributions that break the
 program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
-              | load_csv_stmt | stream_stmt | reset_stmt
+              | load_csv_stmt | stream_stmt | reset_stmt | export_stmt
 init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" [ "sigmoid" | "relu" | "tanh" ]
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
@@ -176,6 +191,9 @@ load_stmt   ::= "load" "Africa" STRING
 load_csv_stmt ::= "load_csv" IDENT "," IDENT STRING num
 stream_stmt ::= "stream" "Africa" STRING [ "steps=" num ] [ "lr=" num ] [ "learn" ]
 reset_stmt  ::= "reset" "Africa"
+export_stmt ::= "export_web" STRING "title=" STRING [ "tagline=" STRING ]
+                [ "theme=" STRING ] [ "button=" STRING ]
+                [ "link=" STRING ] [ "link_text=" STRING ]
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

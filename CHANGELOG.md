@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
-## [Unreleased] — v0.2 + v0.3 (on `dev/lang`)
+## [Unreleased] — v0.2 + v0.3 + v0.4 (on `dev/lang`)
 
 ### Added
 
@@ -46,6 +46,17 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 - Streaming learn on `lang/src/anaf.c`: 39,860 steps, EMA loss 0.0151 vs 0.0840 uniform-byte baseline.
 - Streaming 1,000,000 steps from a 2.1 MB file: 2.3 s, state fixed at 32 doubles (O(1) RAM confirmed).
 - Dying-ReLU documented: lr 0.2 collapses the deep relu net on unnormalized Iris (loss frozen at 0.3276); lr 0.05 converges.
+
+### Added (v0.4)
+
+- **`export_web` command** — bakes Africa's trained weights into a single self-contained HTML page with a live in-browser playground (generated JavaScript forward pass; no server, no dependencies). All script-supplied strings are HTML-escaped; only numbers reach the generated JavaScript.
+- **Landing page** — `web/landing.anaf` trains Africa on XOR and exports `docs/index.html` (4.6 KB). Verified with Node: the embedded JS reproduces the XOR truth table (0.0103 / 0.9844 / 0.9816 / 0.0235).
+- **Comment rule fix** — `//` inside double-quoted strings is now a literal, so URLs (`https://...`) survive inside quoted option values.
+- **Tests & CI** — `invalid_export.anaf` rejection test; landing-page export gate.
+
+### Changed (v0.4)
+
+- Interpreter version banner 0.4; `export_web` options are strict (unknown options/values rejected with line numbers).
 
 ## [v0.1.0] — 2026-12-29
 

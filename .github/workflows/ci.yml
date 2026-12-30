@@ -45,6 +45,14 @@ jobs:
           ./anaf africa/models/context/stream_demo.anaf | tee stream_out.txt
           grep -E "recent loss=0\.0[0-7]" stream_out.txt
 
+      - name: Landing page exports from .anaf (v0.4)
+        run: |
+          ./anaf web/landing.anaf | tee web_out.txt
+          test -s docs/index.html
+          grep -q "Test Africa live" docs/index.html
+          grep -q "function forward" docs/index.html
+          grep -q "Africa AI Engine" docs/index.html
+
       - name: Trained brain persists across processes
         run: |
           ./anaf africa/models/xor/verify.anaf | tee verify_out.txt
@@ -57,3 +65,4 @@ jobs:
           ./anaf lang/tests/invalid_tensor.anaf && exit 1 || true
           ./anaf lang/tests/invalid_csv.anaf && exit 1 || true
           ./anaf lang/tests/invalid_activation.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_export.anaf && exit 1 || true

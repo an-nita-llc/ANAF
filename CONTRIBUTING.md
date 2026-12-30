@@ -11,6 +11,7 @@ These invariants keep annita_africa tiny, fast, and secure. Pull requests that b
 3. **Bounds-check every input.** Every tensor write, name copy, and network index must be validated against the `MAX_*` constants in `lang/src/anaf.c`. Errors print `[anaf Error][Line N]` and exit with code 1.
 4. **Respect folder boundaries.** Language/runtime changes go in `lang/`; models, datasets, and neural experiments go in `africa/`.
 5. **Keep CI green.** Every push must pass: strict compile, XOR convergence gate, brain-persistence check, and malformed-script rejection tests.
+6. **Keep generated output escaped.** Anything `export_web` writes from script strings must be HTML-escaped; only numbers may enter generated JavaScript.
 
 ## Getting Started
 

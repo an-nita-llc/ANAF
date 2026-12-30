@@ -30,7 +30,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.3"
+#define ANAF_VERSION "0.4"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -78,6 +78,7 @@ typedef struct {
 static TensorVar   vars[MAX_VARS];
 static int         var_count = 0;
 static AfricaBrain africa;
+static double      last_loss = -1.0;  /* final epoch loss of the most recent train */
 
 /* ------------------------------------------------------------------ */
 /*  Small utilities                                                     */
@@ -321,6 +322,7 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
 
     srand(42);  /* deterministic weights: reproducible runs */
     memset(&africa, 0, sizeof(AfricaBrain));
+    last_loss = -1.0;
 
     africa.magic   = BRAIN_MAGIC;
     africa.version = BRAIN_VERSION;
@@ -402,6 +404,7 @@ static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr,
             epoch_loss += train_step(x_row, y_row, carry, stateful, lr);
         }
 
+        if (e == epochs) last_loss = epoch_loss / samples;
         if (e == epochs || e % report_every == 0)
             printf("[Africa] epoch %d/%d  loss=%.6f\n",
                    e, epochs, epoch_loss / samples);
@@ -652,12 +655,338 @@ static void load_csv_cmd(char* line, int line_num) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Web export                                                          */
+/*                                                                      */
+/*  export_web "<file>" title="..." [tagline="..."] [theme="dark"]      */
+/*             [button="..."] [link="..."] [link_text="..."]            */
+/*                                                                      */
+/*  Bakes Africa's current (trained) weights into a single self-        */
+/*  contained HTML page with a live in-browser playground: a small      */
+/*  generated JavaScript forward pass runs the real weights client-     */
+/*  side -- no server, no dependencies, no network calls.               */
+/*                                                                      */
+/*  Security: every string from the script is HTML-escaped before it    */
+/*  reaches the page; only numbers enter the generated JavaScript.      */
+/* ------------------------------------------------------------------ */
+
+static void html_escape(const char* src, char* dst, int dst_size) {
+    int o = 0;
+    for (const char* p = src; *p != '\0'; p++) {
+        const char* rep = NULL;
+        switch (*p) {
+        case '&':  rep = "&amp;";  break;
+        case '<':  rep = "&lt;";   break;
+        case '>':  rep = "&gt;";   break;
+        case '"':  rep = "&quot;"; break;
+        case '\'': rep = "&#39;";  break;
+        default:   break;
+        }
+        if (rep != NULL) {
+            for (const char* r = rep; *r != '\0'; r++) {
+                if (o + 1 >= dst_size) { dst[o] = '\0'; return; }
+                dst[o++] = *r;
+            }
+        } else {
+            if (o + 1 >= dst_size) break;
+            dst[o++] = *p;
+        }
+    }
+    dst[o] = '\0';
+}
+
+static void copy_field(char* dst, int dst_size, const char* src, int len,
+                       const char* what, int line_num) {
+    if (len >= dst_size) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "%s value too long (max %d characters)",
+                 what, dst_size - 1);
+        fail(line_num, msg);
+    }
+    memcpy(dst, src, (size_t)len);
+    dst[len] = '\0';
+}
+
+static void export_web_cmd(char* line, int line_num) {
+    char* p = line + 11; /* skip "export_web " */
+
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: export_web \"file.html\" title=\"...\" "
+                       "[tagline=\"...\"] [theme=\"dark|light\"] [button=\"...\"] "
+                       "[link=\"...\"] [link_text=\"...\"]");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* outfile = q1 + 1;
+    if (outfile[0] == '\0')
+        fail(line_num, "empty filename");
+
+    char title[256] = "";
+    char tagline[512] = "";
+    char button[128] = "";
+    char link[256] = "";
+    char link_text[128] = "";
+    char theme[8] = "dark";
+    int have_title = 0;
+
+    /* Parse key="value" options (quote-aware: values may contain spaces) */
+    char* s = q2 + 1;
+    while (*s != '\0') {
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s == '\0') break;
+
+        char key[32];
+        int klen = 0;
+        while (*s != '\0' && *s != '=' && klen < 31) key[klen++] = *s++;
+        key[klen] = '\0';
+        if (*s != '=')
+            fail(line_num, "expected '=' in export_web option");
+        s++;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s != '"')
+            fail(line_num, "export_web option values must be quoted");
+        s++;
+        char* val_end = strchr(s, '"');
+        if (val_end == NULL)
+            fail(line_num, "unterminated export_web option value");
+        int vlen = (int)(val_end - s);
+        char* val = s;               /* value contents: [val, val + vlen) */
+        s = val_end + 1;
+
+        if (strcmp(key, "title") == 0) {
+            copy_field(title, (int)sizeof(title), val, vlen, "title", line_num);
+            have_title = 1;
+        } else if (strcmp(key, "tagline") == 0) {
+            copy_field(tagline, (int)sizeof(tagline), val, vlen, "tagline", line_num);
+        } else if (strcmp(key, "theme") == 0) {
+            if (!((vlen == 4 && memcmp(val, "dark", 4) == 0) ||
+                  (vlen == 5 && memcmp(val, "light", 5) == 0)))
+                fail(line_num, "theme must be \"dark\" or \"light\"");
+            copy_field(theme, (int)sizeof(theme), val, vlen, "theme", line_num);
+        } else if (strcmp(key, "button") == 0) {
+            copy_field(button, (int)sizeof(button), val, vlen, "button", line_num);
+        } else if (strcmp(key, "link") == 0) {
+            copy_field(link, (int)sizeof(link), val, vlen, "link", line_num);
+        } else if (strcmp(key, "link_text") == 0) {
+            copy_field(link_text, (int)sizeof(link_text), val, vlen, "link_text", line_num);
+        } else {
+            fail(line_num, "unknown export_web option "
+                           "(title, tagline, theme, button, link, link_text)");
+        }
+    }
+
+    if (!have_title)
+        fail(line_num, "export_web requires title=\"...\"");
+    if (!africa.initialized)
+        fail(line_num, "Africa must be initialized (and ideally trained) before export_web");
+    if (button[0] == '\0') strcpy(button, "Ask Africa");
+    if (link_text[0] == '\0') strcpy(link_text, "GitHub");
+
+    FILE* f = fopen(outfile, "w");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg),
+                 "could not open '%s' for writing (does the folder exist?)", outfile);
+        fail(line_num, msg);
+    }
+
+    char esc[4096];
+    int n_trans = africa.n_dims - 1;
+
+    /* Topology display string, e.g. "2 -> 6 -> 1" */
+    char topo_str[64];
+    int to = 0;
+    for (int i = 0; i < africa.n_dims && to < 60; i++) {
+        if (i > 0) { topo_str[to++] = '-'; topo_str[to++] = '>'; }
+        to += sprintf(topo_str + to, "%d", africa.dims[i]);
+    }
+    topo_str[to] = '\0';
+
+    /* ---- Head + styles ---- */
+    html_escape(title, esc, (int)sizeof(esc));
+    fprintf(f,
+"<!DOCTYPE html>\n"
+"<html lang=\"en\">\n"
+"<head>\n"
+"<meta charset=\"utf-8\">\n"
+"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+"<title>%s</title>\n"
+"<style>\n"
+":root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e}\n"
+"body.light{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e}\n"
+"*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);"
+"font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}\n"
+"main{max-width:760px;margin:0 auto;padding:48px 20px}\n"
+"h1{font-size:2.2rem;margin:0 0 8px}h2{margin-top:0}\n"
+".tagline{color:var(--muted);font-size:1.1rem;margin:0 0 24px}\n"
+".card{background:var(--card);border:1px solid var(--line);border-radius:12px;"
+"padding:24px;margin:24px 0}\n"
+".hint{color:var(--muted);margin-top:0}\n"
+"label{display:block;margin:10px 0}\n"
+"input[type=number]{width:120px;padding:6px 8px;border-radius:6px;"
+"border:1px solid var(--line);background:var(--bg);color:var(--fg)}\n"
+"button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;"
+"border:0;border-radius:8px;background:var(--accent);color:#00190a;cursor:pointer}\n"
+"body.light button{color:#fff}\n"
+".row{display:flex;align-items:center;gap:10px;margin:8px 0}\n"
+".row span:first-child{width:90px;color:var(--muted)}\n"
+".row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}\n"
+".bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}\n"
+".fill{height:100%%;background:var(--accent)}\n"
+"#result{margin-top:16px}\n"
+".err{color:#ff6b6b}\n"
+"ul.features{color:var(--muted);padding-left:20px}\n"
+"footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);"
+"color:var(--muted);font-size:0.9rem}\n"
+"a{color:var(--accent)}\n"
+"</style>\n"
+"</head>\n"
+"<body class=\"%s\">\n"
+"<main>\n",
+        esc, theme);
+
+    /* ---- Hero ---- */
+    html_escape(title, esc, (int)sizeof(esc));
+    fprintf(f, "<h1>%s</h1>\n", esc);
+    if (tagline[0] != '\0') {
+        html_escape(tagline, esc, (int)sizeof(esc));
+        fprintf(f, "<p class=\"tagline\">%s</p>\n", esc);
+    }
+    if (last_loss >= 0.0)
+        fprintf(f, "<p class=\"hint\">This brain was trained live by annita_africa itself "
+                   "(final loss %.6f) &mdash; no frameworks were involved.</p>\n", last_loss);
+    else
+        fprintf(f, "<p class=\"hint\">This brain was loaded from a previously trained file.</p>\n");
+
+    /* ---- Playground ---- */
+    fprintf(f,
+"<section class=\"card\">\n"
+"<h2>Test Africa live</h2>\n"
+"<p class=\"hint\">Runs entirely in your browser: your %d inputs feed Africa's real "
+"trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>\n"
+"<div>\n", africa.dims[0]);
+    for (int i = 0; i < africa.dims[0]; i++)
+        fprintf(f, "<label>Input %d <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
+                i + 1, i);
+    fprintf(f, "</div>\n");
+    html_escape(button, esc, (int)sizeof(esc));
+    fprintf(f, "<button onclick=\"run()\">%s</button>\n", esc);
+    fprintf(f, "<div id=\"result\"></div>\n</section>\n");
+
+    /* ---- Features + footer ---- */
+    fprintf(f,
+"<ul class=\"features\">\n"
+"<li><strong>Zero dependencies</strong> &mdash; one static HTML file, no server, no build step for visitors</li>\n"
+"<li><strong>Private</strong> &mdash; inference runs client-side; nothing leaves the page</li>\n"
+"<li><strong>Transparent</strong> &mdash; Africa's exact weights are in this page's source</li>\n"
+"</ul>\n"
+"<footer>\n");
+    if (link[0] != '\0') {
+        char lesc[256], tesc[128];
+        html_escape(link, lesc, (int)sizeof(lesc));
+        html_escape(link_text, tesc, (int)sizeof(tesc));
+        fprintf(f, "Built with <a href=\"%s\">annita_africa</a> &middot; <a href=\"%s\">%s</a> &middot; GPLv3\n",
+                lesc, lesc, tesc);
+    } else {
+        fprintf(f, "Built with annita_africa &middot; GPLv3\n");
+    }
+    fprintf(f, "</footer>\n</main>\n");
+
+    /* ---- Generated JavaScript: topology, weights, forward pass ---- */
+    fprintf(f, "<script>\n");
+    fprintf(f, "const TOPO = [");
+    for (int i = 0; i < africa.n_dims; i++)
+        fprintf(f, "%d%s", africa.dims[i], (i < africa.n_dims - 1) ? "," : "");
+    fprintf(f, "];\n");
+    fprintf(f, "const ACT = \"%s\";\n", act_name((Activation)africa.activation));
+    fprintf(f, "const W = [\n");
+    for (int t = 0; t < n_trans; t++) {
+        fprintf(f, "%s[", (t > 0) ? "," : "");
+        for (int i = 0; i < africa.dims[t]; i++) {
+            fprintf(f, "%s[", (i > 0) ? "," : "");
+            for (int j = 0; j < africa.dims[t + 1]; j++)
+                fprintf(f, "%.10f%s", africa.w[t][i][j],
+                        (j < africa.dims[t + 1] - 1) ? "," : "");
+            fprintf(f, "]");
+        }
+        fprintf(f, "]");
+    }
+    fprintf(f, "\n];\nconst B = [\n");
+    for (int t = 0; t < n_trans; t++) {
+        fprintf(f, "%s[", (t > 0) ? "," : "");
+        for (int j = 0; j < africa.dims[t + 1]; j++)
+            fprintf(f, "%.10f%s", africa.b[t][j],
+                    (j < africa.dims[t + 1] - 1) ? "," : "");
+        fprintf(f, "]");
+    }
+    fprintf(f, "\n];\n");
+    fputs(
+"function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }\n"
+"function actF(z){ return ACT===\"relu\" ? (z>0?z:0) : ACT===\"tanh\" ? Math.tanh(z) : sigmoid(z); }\n"
+"function forward(x){\n"
+"  let a=x;\n"
+"  for(let t=0;t<W.length;t++){\n"
+"    const z=new Array(TOPO[t+1]);\n"
+"    for(let j=0;j<TOPO[t+1];j++){\n"
+"      let sum=B[t][j];\n"
+"      for(let i=0;i<TOPO[t];i++) sum+=a[i]*W[t][i][j];\n"
+"      z[j]= t===W.length-1 ? sigmoid(sum) : actF(sum);\n"
+"    }\n"
+"    a=z;\n"
+"  }\n"
+"  return a;\n"
+"}\n"
+"function run(){\n"
+"  const xs=[];\n"
+"  for(let i=0;i<TOPO[0];i++){\n"
+"    const v=parseFloat(document.getElementById('in'+i).value);\n"
+"    if(!isFinite(v)){document.getElementById('result').innerHTML='<p class=\"err\">Enter a number in every input.</p>';return;}\n"
+"    xs.push(v);\n"
+"  }\n"
+"  const y=forward(xs);\n"
+"  let html='';\n"
+"  for(let j=0;j<y.length;j++){\n"
+"    const pct=(y[j]*100).toFixed(2);\n"
+"    html+=\"<div class='row'><span>Output \"+(j+1)+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
+"  }\n"
+"  document.getElementById('result').innerHTML=html;\n"
+"}\n", f);
+    fprintf(f, "</script>\n</body>\n</html>\n");
+
+    fflush(f);
+    long file_size;
+    fseek(f, 0, SEEK_END);
+    file_size = ftell(f);
+    fclose(f);
+
+    printf("[anaf] exported web page to '%s' (%ld bytes) -- topology [%s], %s, "
+           "%s\n", outfile, file_size, topo_str,
+           act_name((Activation)africa.activation),
+           (last_loss >= 0.0) ? "trained in this script" : "loaded brain");
+}
+
+/* ------------------------------------------------------------------ */
 /*  Interpreter: one command per line                                   */
 /* ------------------------------------------------------------------ */
 
+/* Find the start of a `//` comment that is NOT inside a double-quoted
+ * string, so URLs like "https://..." inside quoted option values
+ * survive intact. An unterminated quote simply disables comment
+ * stripping for the rest of the line (later parsers will error). */
+static char* find_comment(char* line) {
+    int in_quotes = 0;
+    for (char* p = line; *p != '\0'; p++) {
+        if (*p == '"') in_quotes = !in_quotes;
+        else if (!in_quotes && p[0] == '/' && p[1] == '/')
+            return p;
+    }
+    return NULL;
+}
+
 static void execute_line(char* line, int line_num) {
     /* Strip comments and surrounding whitespace */
-    char* comment = strstr(line, "//");
+    char* comment = find_comment(line);
     if (comment != NULL) *comment = '\0';
     trim(line);
     if (line[0] == '\0') return;
@@ -1047,6 +1376,12 @@ static void execute_line(char* line, int line_num) {
         }
 
         stream_context(filename, max_steps, lr, learn, line_num);
+        return;
+    }
+
+    /* export_web "<file>" title="..." ... */
+    if (strncmp(line, "export_web ", 11) == 0) {
+        export_web_cmd(line, line_num);
         return;
     }
 

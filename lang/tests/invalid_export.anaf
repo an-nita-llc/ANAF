@@ -1,0 +1,3 @@
+// invalid_export.anaf -- MUST fail (used by the CI rejection test).
+// "bogus" is not a valid export_web option.
+export_web "out.html" title="t" bogus="1"

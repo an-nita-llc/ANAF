@@ -1,0 +1,24 @@
+// ============================================================
+//  landing.anaf -- builds the project landing page
+//
+//  Trains Africa on XOR right here, then bakes the trained
+//  weights into a single self-contained HTML page with a live
+//  in-browser playground. No server, no JavaScript frameworks,
+//  no third-party anything: the page IS the compiled artifact.
+//
+//  Run from the repository root:
+//      anaf web\landing.anaf          (Windows)
+//      ./anaf web/landing.anaf        (Linux/macOS)
+//
+//  Output: docs/index.html -- host it anywhere (e.g. GitHub
+//  Pages from the docs/ folder on main).
+// ============================================================
+
+init Africa [2 -> 6 -> 1]
+
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+
+train Africa(inputs, targets) epochs=8000 lr=0.5
+
+export_web "docs/index.html" title="Africa AI Engine" tagline="A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser." theme="dark" button="Ask Africa" link="https://github.com/an-nita-llc/anaf" link_text="View on GitHub"

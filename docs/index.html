@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Africa AI Engine</title>
+<style>
+:root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e}
+body.light{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:48px 20px}
+h1{font-size:2.2rem;margin:0 0 8px}h2{margin-top:0}
+.tagline{color:var(--muted);font-size:1.1rem;margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;margin:24px 0}
+.hint{color:var(--muted);margin-top:0}
+label{display:block;margin:10px 0}
+input[type=number]{width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;border:0;border-radius:8px;background:var(--accent);color:#00190a;cursor:pointer}
+body.light button{color:#fff}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}
+.row span:first-child{width:90px;color:var(--muted)}
+.row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+.bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--accent)}
+#result{margin-top:16px}
+.err{color:#ff6b6b}
+ul.features{color:var(--muted);padding-left:20px}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
+a{color:var(--accent)}
+</style>
+</head>
+<body class="dark">
+<main>
+<h1>Africa AI Engine</h1>
+<p class="tagline">A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser.</p>
+<p class="hint">This brain was trained live by annita_africa itself (final loss 0.000310) &mdash; no frameworks were involved.</p>
+<section class="card">
+<h2>Test Africa live</h2>
+<p class="hint">Runs entirely in your browser: your 2 inputs feed Africa's real trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>
+<div>
+<label>Input 1 <input type="number" id="in0" step="any" value="0"></label>
+<label>Input 2 <input type="number" id="in1" step="any" value="0"></label>
+</div>
+<button onclick="run()">Ask Africa</button>
+<div id="result"></div>
+</section>
+<ul class="features">
+<li><strong>Zero dependencies</strong> &mdash; one static HTML file, no server, no build step for visitors</li>
+<li><strong>Private</strong> &mdash; inference runs client-side; nothing leaves the page</li>
+<li><strong>Transparent</strong> &mdash; Africa's exact weights are in this page's source</li>
+</ul>
+<footer>
+Built with <a href="https://github.com/an-nita-llc/anaf">annita_africa</a> &middot; <a href="https://github.com/an-nita-llc/anaf">View on GitHub</a> &middot; GPLv3
+</footer>
+</main>
+<script>
+const TOPO = [2,6,1];
+const ACT = "sigmoid";
+const W = [
+[[-1.3084587984,-5.3672854275,0.6312628043,4.2905939948,-4.7927556596,-4.8509272397],[-1.5013967673,-5.4213157944,0.3370039904,-6.4830955795,2.1319346025,2.1410192622]],[[-0.0595183252],[-6.7098797670],[-1.0767109150],[8.8884036818],[5.0411855027],[5.1421990714]]
+];
+const B = [
+[-0.7992055469,1.5942755933,-0.3116045119,-1.6679865054,-0.5903953897,-0.5724280553],[-3.5740550899]
+];
+function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }
+function actF(z){ return ACT==="relu" ? (z>0?z:0) : ACT==="tanh" ? Math.tanh(z) : sigmoid(z); }
+function forward(x){
+  let a=x;
+  for(let t=0;t<W.length;t++){
+    const z=new Array(TOPO[t+1]);
+    for(let j=0;j<TOPO[t+1];j++){
+      let sum=B[t][j];
+      for(let i=0;i<TOPO[t];i++) sum+=a[i]*W[t][i][j];
+      z[j]= t===W.length-1 ? sigmoid(sum) : actF(sum);
+    }
+    a=z;
+  }
+  return a;
+}
+function run(){
+  const xs=[];
+  for(let i=0;i<TOPO[0];i++){
+    const v=parseFloat(document.getElementById('in'+i).value);
+    if(!isFinite(v)){document.getElementById('result').innerHTML='<p class="err">Enter a number in every input.</p>';return;}
+    xs.push(v);
+  }
+  const y=forward(xs);
+  let html='';
+  for(let j=0;j<y.length;j++){
+    const pct=(y[j]*100).toFixed(2);
+    html+="<div class='row'><span>Output "+(j+1)+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
+  }
+  document.getElementById('result').innerHTML=html;
+}
+</script>
+</body>
+</html>

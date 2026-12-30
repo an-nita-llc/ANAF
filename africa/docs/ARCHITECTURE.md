@@ -107,7 +107,7 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 | XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000251; predictions 0.0091 / 0.9853 / 0.9854 / 0.0221 |
 | Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0139; confidences 0.9955 / 1.0000 / 0.9934 |
 | Iris deep | `[4 -> 8 -> 4 -> 3]` relu | 150 CSV rows | loss 0.0177; **all three test flowers at 1.0000** (lr 0.05) |
-| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~40 KB) | 39,860 steps; EMA loss **0.0151** vs 0.0840 uniform baseline |
+| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~53 KB) | 53,680 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
 | Stream (1M) | `[1 -> 32 -> 1]` sigmoid | 2.1 MB file | 1,000,000 steps in 2.3 s; state: 32 doubles; O(1) RAM |
 
 ## 10. Known Limitations (v0.3)
