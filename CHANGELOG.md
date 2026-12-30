@@ -3,6 +3,26 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.5 part 1b (web chat interface + design system + World Bank source)
+
+### Added
+
+- **Web chat interface** — `export_web ... layout="chat"`: bubble conversation UI where every visitor message runs a *stateful* forward pass in the browser. The recurrent weights (`w_hh`) are now exported alongside the feedforward ones, so Africa's memory genuinely carries across turns client-side (verified under Node: turn 2 differs from a stateless pass). "New session" resets memory.
+- **Design system in the language** — four built-in themes (`midnight`, `daylight`, `emerald`, `sunset`; `dark`/`light` remain aliases), theme cycle toggle persisted via localStorage, `accent="#rrggbb"` custom color (strict hex validation), `layout="card|chat"`, gradient headline, soft shadows, motion, and responsive CSS down to phones.
+- **World Bank data source** — `tools/fetch_data.ps1` now also fetches Liberia GDP growth + inflation (CC-BY 4.0, no key), normalizes, and documents in SOURCES.md: `liberia_indicators_norm.csv` (23 complete years) + `liberia_scaling_params.json`.
+
+### Changed
+
+- `docs/index.html` and `docs/iris.html` regenerated as chat pages (midnight / daylight themes).
+- CI landing gate now asserts the chat UI, `forwardChat`, and the `const HH` export.
+
+### Verified
+
+- Chat memory under Node: turn 1 `[0,1]` → 0.9818; turn 2 `[1,1]` → 0.0192 vs stateless 0.0193 (memory changes the answer); HH 6×6 exported.
+- Card layout regression intact (form, run(), theme alias dark→midnight, accent injection).
+- New rejections verified: invalid theme, invalid accent, chat layout without hidden layer.
+- World Bank fetch: 23 complete years (2002-2024), normalized; SOURCES.md regenerated with correct structure.
+
 ## [Unreleased] — v0.5 (part 1: conversation, web polish, first real-data pipeline)
 
 ### Added

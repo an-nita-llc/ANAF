@@ -105,14 +105,16 @@ Generates a **single self-contained HTML page** with Africa's current (trained) 
 - Options (all quoted `key="value"`; values may contain spaces, including URLs):
   - `title` — **required**; page heading and `<title>`
   - `tagline` — subtitle under the heading
-  - `theme` — `"dark"` (default) or `"light"`; the page also carries a user-facing theme toggle (persisted via `localStorage`)
-  - `button` — playground button label (default `Ask Africa`)
+  - `theme` — `midnight` (default), `daylight`, `emerald`, or `sunset` (aliases: `dark` → midnight, `light` → daylight); every page carries a user-facing theme cycle toggle (persisted via `localStorage`)
+  - `layout` — `card` (default: input form + result) or `chat` (conversation UI: bubbles, turn-by-turn input, in-browser recurrent memory, session reset). `chat` requires at least one hidden layer.
+  - `accent` — custom accent color, strict `#rrggbb` hex (validated; the only free-form value allowed near the stylesheet)
+  - `button` — playground button label (default `Ask Africa`; card layout only)
   - `link` / `link_text` — optional footer hyperlink
   - `labels` — comma-separated output labels (e.g. `setosa,versicolor,virginica`); missing labels fall back to `Output 1..N`
   - `input_labels` — comma-separated input-field labels; missing labels fall back to `Input 1..N`
 - The output folder must already exist.
-- The page embeds the topology, the weights (10-decimal precision), and a small generated JavaScript forward pass. Inference is stateless feed-forward; recurrent state stays native.
-- **Security:** every script-supplied string is HTML-escaped before it reaches the page. Labels are the only non-numeric strings emitted into JavaScript and must pass a strict whitelist (letters, digits, spaces, and `. - ( ) / + % :` only); anything else is rejected at parse time. The generated page has no injection path from script content.
+- The page embeds the topology, the weights (10-decimal precision), and a small generated JavaScript forward pass. In `card` layout, inference is stateless feed-forward. In `chat` layout the recurrent weights (`w_hh`) are exported too, so the conversation carries Africa's state across turns **in the visitor's browser** — a real stateful conversation with no server.
+- **Security:** every script-supplied string is HTML-escaped before it reaches the page. Labels are the only non-numeric strings emitted into JavaScript and must pass a strict whitelist (letters, digits, spaces, and `. - ( ) / + % :` only); `accent` must be a strict `#rrggbb` hex; anything else is rejected at parse time. The generated page has no injection path from script content.
 
 ### 3.12 `chat Africa`
 
@@ -154,7 +156,7 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
 - `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 - `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
-- `export_web`: missing or unquoted `title`, unknown options, invalid theme, over-long values, unterminated quotes, labels failing the strict whitelist, or a non-existent output folder
+- `export_web`: missing or unquoted `title`, unknown options, invalid theme/layout/accent, over-long values, unterminated quotes, labels failing the strict whitelist, `chat` layout without a hidden layer, or a non-existent output folder
 - `chat`: brain not initialized, or no hidden layer for recurrent memory
 
 ## 6. Security Invariants
@@ -204,9 +206,10 @@ load_csv_stmt ::= "load_csv" IDENT "," IDENT STRING num
 stream_stmt ::= "stream" "Africa" STRING [ "steps=" num ] [ "lr=" num ] [ "learn" ]
 reset_stmt  ::= "reset" "Africa"
 export_stmt ::= "export_web" STRING "title=" STRING [ "tagline=" STRING ]
-                [ "theme=" STRING ] [ "button=" STRING ]
-                [ "link=" STRING ] [ "link_text=" STRING ]
-                [ "labels=" STRING ] [ "input_labels=" STRING ]
+                [ "theme=" STRING ] [ "layout=" STRING ] [ "accent=" STRING ]
+                [ "button=" STRING ] [ "link=" STRING ]
+                [ "link_text=" STRING ] [ "labels=" STRING ]
+                [ "input_labels=" STRING ]
 chat_stmt   ::= "chat" "Africa"
 tensor      ::= "[" [ num { "," num } ] "]"
 ```

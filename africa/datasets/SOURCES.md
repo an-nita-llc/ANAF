@@ -13,7 +13,14 @@ accepted (CC0, CC-BY 4.0, public domain, MIT).
   monrovia_weather_2024_norm.csv (normalized),
   monrovia_temp_pairs.csv (next-day pairs),
   scaling_params.json (min/max metadata)
+## World Bank Open Data API -- Liberia indicators (1995-2024)
 
+- **URLs:**
+  - https://api.worldbank.org/v2/country/LBR/indicator/NY.GDP.MKTP.KD.ZG?format=json
+  - https://api.worldbank.org/v2/country/LBR/indicator/FP.CPI.TOTL.ZG?format=json
+- **Retrieved:** 2026-12-30 (via tools/fetch_data.ps1)
+- **License:** CC-BY 4.0 -- attribution: "World Bank Open Data"
+- **Files:** liberia_indicators_norm.csv, liberia_scaling_params.json
 ## Fisher Iris
 
 - **URL:** https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv
@@ -22,4 +29,4 @@ accepted (CC0, CC-BY 4.0, public domain, MIT).
 
 ---
 *Re-run "powershell -ExecutionPolicy Bypass -File tools\fetch_data.ps1"
-to refresh the Open-Meteo data.*
+to refresh the Open-Meteo and World Bank data.*

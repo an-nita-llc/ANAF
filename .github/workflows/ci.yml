@@ -46,12 +46,14 @@ jobs:
           ./anaf africa/models/context/stream_demo.anaf | tee stream_out.txt
           grep -E "recent loss=0\.0[0-7]" stream_out.txt
 
-      - name: Landing page exports from .anaf (v0.4)
+      - name: Landing page exports the chat UI (v0.5)
         run: |
           ./anaf web/landing.anaf | tee web_out.txt
           test -s docs/index.html
-          grep -q "Test Africa live" docs/index.html
+          grep -q "Talk to Africa" docs/index.html
           grep -q "function forward" docs/index.html
+          grep -q "function forwardChat" docs/index.html
+          grep -q "const HH" docs/index.html
           grep -q "Africa AI Engine" docs/index.html
           grep -q "function toggleTheme" docs/index.html
 

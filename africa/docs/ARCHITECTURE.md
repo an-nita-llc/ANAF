@@ -108,7 +108,7 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 | XOR | `[2 -> 4 -> 1]` sigmoid | 4 rows | loss 0.000262; predictions 0.0154 / 0.9840 / 0.9844 / 0.0176 |
 | Iris | `[4 -> 8 -> 3]` sigmoid | 150 CSV rows | loss 0.0141; confidences 0.9965 / 1.0000 / 0.9998 |
 | Iris deep | `[4 -> 16 -> 8 -> 3]` relu | 150 CSV rows | loss 0.0134; **all three test flowers at 1.0000** (lr 0.03, 10k epochs) |
-| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~64 KB) | 64,039 steps; EMA loss **0.0149** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
+| Stream (learn) | `[1 -> 32 -> 1]` sigmoid | `lang/src/anaf.c` (~71 KB) | 72,131 steps; EMA loss **0.0148** vs 0.0840 uniform baseline (numbers shift when the engine source itself changes — the demo streams the interpreter's own code) |
 | Chat demo | `[1 -> 12 -> 1]` sigmoid | 64-step cyclic sine, stateful | loss 0.0016; interactive stdin conversation with cross-turn memory |
 | Weather | `[1 -> 16 -> 1]` sigmoid | 365 real Monrovia day-pairs (Open-Meteo, CC-BY 4.0) | loss **0.0131** vs 0.0586 mean-prediction baseline — 4.5× better than chance on real African weather data |
 | Stream (1M) | `[1 -> 32 -> 1]` sigmoid | 2.1 MB file | 1,000,000 steps in 2.3 s; state: 32 doubles; O(1) RAM |

@@ -11,6 +11,8 @@ Real-world training datasets for Africa.
 | `african_macro/monrovia_weather_2024_norm.csv` | Same data, min-max normalized to [0,1] — ready for `load_csv`. |
 | `african_macro/monrovia_temp_pairs.csv` | Next-day temperature pairs for prediction training. |
 | `african_macro/scaling_params.json` | Min/max metadata for inference-time normalization of real-world inputs. |
+| `african_macro/liberia_indicators_norm.csv` | Liberia annual GDP growth + inflation, 2002-2024 (World Bank, CC-BY 4.0), normalized. |
+| `african_macro/liberia_scaling_params.json` | Min/max metadata for the Liberia indicators. |
 | `SOURCES.md` | Every dataset: exact URL, retrieval date, license. |
 
 ## The ingestion pipeline

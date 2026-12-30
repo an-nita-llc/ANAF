@@ -1,0 +1,10 @@
+{
+  "source": "worldbank-api-v2",
+  "country": "Liberia (LBR)",
+  "indicators": {
+    "gdp_growth": { "code": "NY.GDP.MKTP.KD.ZG", "min": -30.1451, "max": 9.5353 },
+    "inflation": { "code": "FP.CPI.TOTL.ZG", "min": 6.8318, "max": 26.9663 }
+  },
+  "years": "2002..2024",
+  "normalization": "min-max to [0,1] per column; year kept raw"
+}

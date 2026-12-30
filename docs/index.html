@@ -5,46 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Africa AI Engine</title>
 <style>
-:root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e}
-body.light{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-main{max-width:760px;margin:0 auto;padding:48px 20px}
-h1{font-size:2.2rem;margin:0 0 8px}h2{margin-top:0}
-.tagline{color:var(--muted);font-size:1.1rem;margin:0 0 24px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;margin:24px 0}
+body.midnight{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e;--shadow:rgba(0,0,0,.35)}
+body.daylight{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e;--shadow:rgba(31,35,40,.08)}
+body.emerald{--bg:#03120c;--fg:#e9f7ef;--card:#0a2015;--line:#1c3b2a;--accent:#2dd4a0;--muted:#79a68f;--shadow:rgba(0,0,0,.4)}
+body.sunset{--bg:#190d13;--fg:#fdeee4;--card:#251319;--line:#4b2430;--accent:#fb923c;--muted:#b28a7d;--shadow:rgba(0,0,0,.4)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .3s,color .3s}
+main{max-width:780px;margin:0 auto;padding:56px 20px}
+h1{font-size:2.5rem;line-height:1.15;margin:0 0 10px;font-weight:800;background:linear-gradient(92deg,var(--accent),var(--fg));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{margin-top:0;font-size:1.3rem}
+.tagline{color:var(--muted);font-size:1.12rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px;margin:26px 0;box-shadow:0 10px 34px var(--shadow)}
 .hint{color:var(--muted);margin-top:0}
 label{display:block;margin:10px 0}
-input[type=number]{width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;border:0;border-radius:8px;background:var(--accent);color:#00190a;cursor:pointer}
-body.light button{color:#fff}
+input[type=number]{width:130px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;border:0;border-radius:10px;background:var(--accent);color:var(--bg);cursor:pointer;transition:transform .12s,filter .12s}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);margin-top:0}
 .row{display:flex;align-items:center;gap:10px;margin:8px 0}
-.row span:first-child{width:90px;color:var(--muted)}
+.row span:first-child{width:110px;color:var(--muted)}
 .row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}
 .bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}
-.fill{height:100%;background:var(--accent)}
+.fill{height:100%;background:var(--accent);transition:width .35s ease}
 #result{margin-top:16px}
 .err{color:#ff6b6b}
+.chat-log{max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;margin:16px 0;padding:4px}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;animation:pop .18s ease}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg.user{align-self:flex-end;background:var(--card);border:1px solid var(--accent)}
+.msg.africa{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.msg .bars{margin-top:8px;min-width:230px}
+.chat-row{display:flex;gap:8px;flex-wrap:wrap}
+.chat-row input[type=text]{flex:1;min-width:190px;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:1rem}
+.chat-row button{margin-top:0}
+.dim{color:var(--muted);font-size:.85em}
 ul.features{color:var(--muted);padding-left:20px}
-footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
+footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
 a{color:var(--accent)}
-.toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:1.1rem}
+.toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:6px 12px;cursor:pointer;font-size:1.1rem;margin-top:0}
+@media(max-width:600px){main{padding:30px 14px}h1{font-size:1.9rem}.card{padding:18px}.msg{max-width:94%}}
 </style>
 </head>
-<body class="dark">
+<body class="midnight">
 <main>
-<button class="toggle" onclick="toggleTheme()" title="Switch theme">&#9788;</button>
+<button class="toggle" onclick="toggleTheme()" title="Cycle theme">&#9788;</button>
 <h1>Africa AI Engine</h1>
 <p class="tagline">A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser.</p>
 <p class="hint">This brain was trained live by annita_africa itself (final loss 0.000340) &mdash; no frameworks were involved.</p>
 <section class="card">
-<h2>Test Africa live</h2>
-<p class="hint">Runs entirely in your browser: your 2 inputs feed Africa's real trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>
-<div>
-<label>first signal (0 or 1) <input type="number" id="in0" step="any" value="0"></label>
-<label>second signal (0 or 1) <input type="number" id="in1" step="any" value="0"></label>
+<h2>Talk to Africa live</h2>
+<p class="hint">A real conversation: every message you send runs Africa's trained weights with its recurrent memory carried across turns -- all inside your browser. Nothing is sent anywhere.</p>
+<div id="chatLog" class="chat-log">
+<div class="msg africa">Hi, I'm Africa. Send me numbers and I'll respond -- my memory stays on between turns.</div>
 </div>
-<button onclick="run()">Ask Africa</button>
-<div id="result"></div>
+<div class="chat-row">
+<input type="text" id="chatInput" autocomplete="off">
+<button onclick="sendTurn()">Send</button>
+<button class="ghost" onclick="newSession()">New session</button>
+</div>
 </section>
 <ul class="features">
 <li><strong>Zero dependencies</strong> &mdash; one static HTML file, no server, no build step for visitors</li>
@@ -65,6 +83,9 @@ const B = [
 [-3.1749696115,-0.4999342886,0.0557206910,-2.7387372796,-0.5695021267,0.8532220107],[-2.1142359029]
 ];
 const LABELS = [];
+const HH = [
+[0.1275686576,0.0538045758,0.1034112775,0.0266006706,0.0239298720,0.0289611754],[-0.0151282452,-0.1696316909,0.1043266423,0.0055611478,0.0264081556,-0.0925302006],[-0.1422333394,-0.0653857089,0.1703495463,-0.0605808152,0.0555680970,0.0609360437],[0.0268908736,-0.1176864958,0.1163172565,-0.0563673480,-0.0761919694,0.1623493152],[-0.0145756118,0.0262233572,-0.1304106730,-0.1571255207,-0.1755129185,0.1552073328],[-0.1231814337,0.0111773510,-0.1556866727,0.1001248365,-0.0650436935,-0.0693142149]
+];
 function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }
 function actF(z){ return ACT==="relu" ? (z>0?z:0) : ACT==="tanh" ? Math.tanh(z) : sigmoid(z); }
 function forward(x){
@@ -80,28 +101,81 @@ function forward(x){
   }
   return a;
 }
-function run(){
-  const xs=[];
-  for(let i=0;i<TOPO[0];i++){
-    const v=parseFloat(document.getElementById('in'+i).value);
-    if(!isFinite(v)){document.getElementById('result').innerHTML='<p class="err">Enter a number in every input.</p>';return;}
-    xs.push(v);
+let state=new Array(HH[0].length).fill(0);
+function forwardChat(x){
+  let a=x;
+  for(let t=0;t<W.length;t++){
+    const z=new Array(TOPO[t+1]);
+    for(let j=0;j<TOPO[t+1];j++){
+      let s=B[t][j];
+      for(let i=0;i<TOPO[t];i++) s+=a[i]*W[t][i][j];
+      if(t===0) for(let p=0;p<state.length;p++) s+=state[p]*HH[p][j];
+      z[j]= t===W.length-1 ? sigmoid(s) : actF(s);
+    }
+    a=z;
+    if(t===0) state=a.slice();
   }
-  const y=forward(xs);
-  let html='';
+  return a;
+}
+function escH(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function answerHTML(y){
+  if(y.length===1) return y[0].toFixed(4);
+  let h='<div class="bars">';
   for(let j=0;j<y.length;j++){
     const pct=(y[j]*100).toFixed(2);
     const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));
-    html+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
+    h+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
   }
-  document.getElementById('result').innerHTML=html;
+  return h+'</div>';
 }
+function addMsg(cls,html){
+  const log=document.getElementById('chatLog');
+  const d=document.createElement('div');
+  d.className='msg '+cls;
+  d.innerHTML=html;
+  log.appendChild(d);
+  log.scrollTop=log.scrollHeight;
+}
+function sendTurn(){
+  const inp=document.getElementById('chatInput');
+  const raw=inp.value;
+  if(!raw.trim())return;
+  const parts=raw.split(',');
+  const xs=[];
+  let ok=true;
+  for(let i=0;i<parts.length;i++){
+    const v=parseFloat(parts[i].trim());
+    if(!isFinite(v)){ok=false;break;}
+    xs.push(v);
+  }
+  if(!ok||xs.length!==TOPO[0]){
+    addMsg('africa',"I need exactly "+TOPO[0]+" number(s), comma-separated.");
+    inp.value='';
+    return;
+  }
+  addMsg('user',escH(raw.trim()));
+  addMsg('africa',answerHTML(forwardChat(xs)));
+  inp.value='';
+  inp.focus();
+}
+function newSession(){
+  state=new Array(HH[0].length).fill(0);
+  document.getElementById('chatLog').innerHTML='';
+  addMsg('africa','Fresh session -- memory reset. Send me numbers.');
+}
+if(typeof document!=='undefined'&&document.getElementById('chatInput')){
+  document.getElementById('chatInput').placeholder='type '+TOPO[0]+' number(s), comma-separated';
+  document.getElementById('chatInput').addEventListener('keydown',function(e){if(e.key==='Enter')sendTurn();});
+}
+const THEMES=["midnight","daylight","emerald","sunset"];
 function toggleTheme(){
   const b=document.body;
-  b.className=(b.className==='light')?'dark':'light';
+  let i=THEMES.indexOf(b.className);
+  if(i<0)i=0;
+  b.className=THEMES[(i+1)%THEMES.length];
   try{localStorage.setItem('anaf-theme',b.className);}catch(e){}
 }
-try{const t=localStorage.getItem('anaf-theme');if(t==='dark'||t==='light')document.body.className=t;}catch(e){}
+try{const t=localStorage.getItem('anaf-theme');if(THEMES.indexOf(t)>=0)document.body.className=t;}catch(e){}
 </script>
 </body>
 </html>

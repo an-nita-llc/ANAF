@@ -782,9 +782,9 @@ static void export_web_cmd(char* line, int line_num) {
     char* q1 = strchr(p, '"');
     if (q1 == NULL)
         fail(line_num, "syntax: export_web \"file.html\" title=\"...\" "
-                       "[tagline=\"...\"] [theme=\"dark|light\"] [button=\"...\"] "
-                       "[link=\"...\"] [link_text=\"...\"] [labels=\"...\"] "
-                       "[input_labels=\"...\"]");
+                       "[tagline=\"...\"] [theme=\"...\"] [layout=\"card|chat\"] "
+                       "[accent=\"#rrggbb\"] [button=\"...\"] [link=\"...\"] "
+                       "[link_text=\"...\"] [labels=\"...\"] [input_labels=\"...\"]");
     char* q2 = strchr(q1 + 1, '"');
     if (q2 == NULL)
         fail(line_num, "unterminated filename quote");
@@ -798,7 +798,9 @@ static void export_web_cmd(char* line, int line_num) {
     char button[128] = "";
     char link[256] = "";
     char link_text[128] = "";
-    char theme[8] = "dark";
+    char theme[16] = "midnight";
+    char layout[8] = "card";
+    char accent[8] = "";
     char labels_buf[256] = "";
     char input_labels_buf[256] = "";
     int have_title = 0;
@@ -833,10 +835,35 @@ static void export_web_cmd(char* line, int line_num) {
         } else if (strcmp(key, "tagline") == 0) {
             copy_field(tagline, (int)sizeof(tagline), val, vlen, "tagline", line_num);
         } else if (strcmp(key, "theme") == 0) {
-            if (!((vlen == 4 && memcmp(val, "dark", 4) == 0) ||
-                  (vlen == 5 && memcmp(val, "light", 5) == 0)))
-                fail(line_num, "theme must be \"dark\" or \"light\"");
-            copy_field(theme, (int)sizeof(theme), val, vlen, "theme", line_num);
+            /* Named themes; "dark"/"light" remain accepted aliases */
+            const char* tval = val;
+            int tlen = vlen;
+            if (tlen == 4 && memcmp(tval, "dark", 4) == 0) {
+                tval = "midnight"; tlen = 8;
+            } else if (tlen == 5 && memcmp(tval, "light", 5) == 0) {
+                tval = "daylight"; tlen = 8;
+            } else if (!((tlen == 8 && memcmp(tval, "midnight", 8) == 0) ||
+                       (tlen == 8 && memcmp(tval, "daylight", 8) == 0) ||
+                       (tlen == 7 && memcmp(tval, "emerald", 7) == 0) ||
+                       (tlen == 6 && memcmp(tval, "sunset", 6) == 0)))
+                fail(line_num, "theme must be midnight, daylight, emerald, or "
+                               "sunset (aliases: dark, light)");
+            memcpy(theme, tval, (size_t)tlen);
+            theme[tlen] = '\0';
+        } else if (strcmp(key, "layout") == 0) {
+            if (!((vlen == 4 && memcmp(val, "card", 4) == 0) ||
+                  (vlen == 4 && memcmp(val, "chat", 4) == 0)))
+                fail(line_num, "layout must be \"card\" or \"chat\"");
+            copy_field(layout, (int)sizeof(layout), val, vlen, "layout", line_num);
+        } else if (strcmp(key, "accent") == 0) {
+            /* Strict hex color: #rrggbb -- the only free-form value
+             * allowed near the stylesheet, so it is fully validated */
+            if (vlen != 7 || val[0] != '#')
+                fail(line_num, "accent must be a hex color like \"#00E676\"");
+            for (int i = 1; i < 7; i++)
+                if (!isxdigit((unsigned char)val[i]))
+                    fail(line_num, "accent must be a hex color like \"#00E676\"");
+            copy_field(accent, (int)sizeof(accent), val, vlen, "accent", line_num);
         } else if (strcmp(key, "button") == 0) {
             copy_field(button, (int)sizeof(button), val, vlen, "button", line_num);
         } else if (strcmp(key, "link") == 0) {
@@ -849,8 +876,8 @@ static void export_web_cmd(char* line, int line_num) {
             copy_field(input_labels_buf, (int)sizeof(input_labels_buf), val, vlen, "input_labels", line_num);
         } else {
             fail(line_num, "unknown export_web option "
-                           "(title, tagline, theme, button, link, link_text, "
-                           "labels, input_labels)");
+                           "(title, tagline, theme, layout, accent, button, "
+                           "link, link_text, labels, input_labels)");
         }
     }
 
@@ -860,6 +887,9 @@ static void export_web_cmd(char* line, int line_num) {
         fail(line_num, "Africa must be initialized (and ideally trained) before export_web");
     if (button[0] == '\0') strcpy(button, "Ask Africa");
     if (link_text[0] == '\0') strcpy(link_text, "GitHub");
+    if (strcmp(layout, "chat") == 0 && africa.n_dims < 3)
+        fail(line_num, "layout \"chat\" requires at least one hidden layer "
+                       "(the conversation's memory needs a recurrent state)");
 
     /* Split + validate optional output/input labels.
      * Labels are the only non-numeric strings that reach the generated
@@ -891,7 +921,10 @@ static void export_web_cmd(char* line, int line_num) {
     }
     topo_str[to] = '\0';
 
-    /* ---- Head + styles ---- */
+    /* ---- Head + design system ----
+     * Four built-in themes as CSS variable sets, an optional per-page
+     * accent override (strictly validated hex), gradient headline,
+     * soft shadows, motion, and a responsive layout down to phones. */
     html_escape(title, esc, (int)sizeof(esc));
     fprintf(f,
 "<!DOCTYPE html>\n"
@@ -901,43 +934,68 @@ static void export_web_cmd(char* line, int line_num) {
 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
 "<title>%s</title>\n"
 "<style>\n"
-":root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e}\n"
-"body.light{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e}\n"
-"*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);"
-"font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}\n"
-"main{max-width:760px;margin:0 auto;padding:48px 20px}\n"
-"h1{font-size:2.2rem;margin:0 0 8px}h2{margin-top:0}\n"
-".tagline{color:var(--muted);font-size:1.1rem;margin:0 0 24px}\n"
-".card{background:var(--card);border:1px solid var(--line);border-radius:12px;"
-"padding:24px;margin:24px 0}\n"
+"body.midnight{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e;--shadow:rgba(0,0,0,.35)}\n"
+"body.daylight{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e;--shadow:rgba(31,35,40,.08)}\n"
+"body.emerald{--bg:#03120c;--fg:#e9f7ef;--card:#0a2015;--line:#1c3b2a;--accent:#2dd4a0;--muted:#79a68f;--shadow:rgba(0,0,0,.4)}\n"
+"body.sunset{--bg:#190d13;--fg:#fdeee4;--card:#251319;--line:#4b2430;--accent:#fb923c;--muted:#b28a7d;--shadow:rgba(0,0,0,.4)}\n"
+"*{box-sizing:border-box}\n"
+"body{margin:0;background:var(--bg);color:var(--fg);"
+"font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;"
+"transition:background .3s,color .3s}\n"
+"main{max-width:780px;margin:0 auto;padding:56px 20px}\n"
+"h1{font-size:2.5rem;line-height:1.15;margin:0 0 10px;font-weight:800;"
+"background:linear-gradient(92deg,var(--accent),var(--fg));"
+"-webkit-background-clip:text;background-clip:text;color:transparent}\n"
+"h2{margin-top:0;font-size:1.3rem}\n"
+".tagline{color:var(--muted);font-size:1.12rem;margin:0 0 8px}\n"
+".card{background:var(--card);border:1px solid var(--line);border-radius:16px;"
+"padding:26px;margin:26px 0;box-shadow:0 10px 34px var(--shadow)}\n"
 ".hint{color:var(--muted);margin-top:0}\n"
 "label{display:block;margin:10px 0}\n"
-"input[type=number]{width:120px;padding:6px 8px;border-radius:6px;"
+"input[type=number]{width:130px;padding:7px 9px;border-radius:8px;"
 "border:1px solid var(--line);background:var(--bg);color:var(--fg)}\n"
 "button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;"
-"border:0;border-radius:8px;background:var(--accent);color:#00190a;cursor:pointer}\n"
-"body.light button{color:#fff}\n"
+"border:0;border-radius:10px;background:var(--accent);color:var(--bg);cursor:pointer;"
+"transition:transform .12s,filter .12s}\n"
+"button:hover{filter:brightness(1.12);transform:translateY(-1px)}\n"
+"button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);margin-top:0}\n"
 ".row{display:flex;align-items:center;gap:10px;margin:8px 0}\n"
-".row span:first-child{width:90px;color:var(--muted)}\n"
+".row span:first-child{width:110px;color:var(--muted)}\n"
 ".row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}\n"
 ".bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}\n"
-".fill{height:100%%;background:var(--accent)}\n"
+".fill{height:100%%;background:var(--accent);transition:width .35s ease}\n"
 "#result{margin-top:16px}\n"
 ".err{color:#ff6b6b}\n"
+".chat-log{max-height:360px;overflow-y:auto;display:flex;flex-direction:column;"
+"gap:10px;margin:16px 0;padding:4px}\n"
+".msg{max-width:85%%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;"
+"animation:pop .18s ease}\n"
+"@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}\n"
+".msg.user{align-self:flex-end;background:var(--card);border:1px solid var(--accent)}\n"
+".msg.africa{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}\n"
+".msg .bars{margin-top:8px;min-width:230px}\n"
+".chat-row{display:flex;gap:8px;flex-wrap:wrap}\n"
+".chat-row input[type=text]{flex:1;min-width:190px;padding:11px 13px;border-radius:10px;"
+"border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:1rem}\n"
+".chat-row button{margin-top:0}\n"
+".dim{color:var(--muted);font-size:.85em}\n"
 "ul.features{color:var(--muted);padding-left:20px}\n"
-"footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);"
+"footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);"
 "color:var(--muted);font-size:0.9rem}\n"
 "a{color:var(--accent)}\n"
 ".toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);"
-"border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:1.1rem}\n"
-"</style>\n"
-"</head>\n"
-"<body class=\"%s\">\n"
-"<main>\n",
-        esc, theme);
+"border:1px solid var(--line);border-radius:10px;padding:6px 12px;cursor:pointer;"
+"font-size:1.1rem;margin-top:0}\n"
+"@media(max-width:600px){main{padding:30px 14px}h1{font-size:1.9rem}"
+".card{padding:18px}.msg{max-width:94%%}}\n"
+"</style>\n",
+        esc);
+    if (accent[0] != '\0')
+        fprintf(f, "<style>body{--accent:%s}</style>\n", accent);
+    fprintf(f, "</head>\n<body class=\"%s\">\n<main>\n", theme);
 
-    /* Theme toggle button (top-right) */
-    fprintf(f, "<button class=\"toggle\" onclick=\"toggleTheme()\" title=\"Switch theme\">&#9788;</button>\n");
+    /* Theme cycle button (top-right) */
+    fprintf(f, "<button class=\"toggle\" onclick=\"toggleTheme()\" title=\"Cycle theme\">&#9788;</button>\n");
 
     /* ---- Hero ---- */
     html_escape(title, esc, (int)sizeof(esc));
@@ -952,25 +1010,45 @@ static void export_web_cmd(char* line, int line_num) {
     else
         fprintf(f, "<p class=\"hint\">This brain was loaded from a previously trained file.</p>\n");
 
-    /* ---- Playground ---- */
-    fprintf(f,
+    /* ---- Playground: chat conversation or card form ---- */
+    int chat_layout = (strcmp(layout, "chat") == 0);
+    if (chat_layout) {
+        fprintf(f,
+"<section class=\"card\">\n"
+"<h2>Talk to Africa live</h2>\n"
+"<p class=\"hint\">A real conversation: every message you send runs Africa's trained "
+"weights with its recurrent memory carried across turns -- all inside your browser. "
+"Nothing is sent anywhere.</p>\n"
+"<div id=\"chatLog\" class=\"chat-log\">\n"
+"<div class=\"msg africa\">Hi, I'm Africa. Send me numbers and I'll respond -- "
+"my memory stays on between turns.</div>\n"
+"</div>\n"
+"<div class=\"chat-row\">\n"
+"<input type=\"text\" id=\"chatInput\" autocomplete=\"off\">\n"
+"<button onclick=\"sendTurn()\">Send</button>\n"
+"<button class=\"ghost\" onclick=\"newSession()\">New session</button>\n"
+"</div>\n"
+"</section>\n");
+    } else {
+        fprintf(f,
 "<section class=\"card\">\n"
 "<h2>Test Africa live</h2>\n"
 "<p class=\"hint\">Runs entirely in your browser: your %d inputs feed Africa's real "
 "trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>\n"
 "<div>\n", africa.dims[0]);
-    for (int i = 0; i < africa.dims[0]; i++) {
-        if (i < n_lab_in)
-            fprintf(f, "<label>%s <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
-                    lab_in[i], i);
-        else
-            fprintf(f, "<label>Input %d <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
-                    i + 1, i);
+        for (int i = 0; i < africa.dims[0]; i++) {
+            if (i < n_lab_in)
+                fprintf(f, "<label>%s <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
+                        lab_in[i], i);
+            else
+                fprintf(f, "<label>Input %d <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
+                        i + 1, i);
+        }
+        fprintf(f, "</div>\n");
+        html_escape(button, esc, (int)sizeof(esc));
+        fprintf(f, "<button onclick=\"run()\">%s</button>\n", esc);
+        fprintf(f, "<div id=\"result\"></div>\n</section>\n");
     }
-    fprintf(f, "</div>\n");
-    html_escape(button, esc, (int)sizeof(esc));
-    fprintf(f, "<button onclick=\"run()\">%s</button>\n", esc);
-    fprintf(f, "<div id=\"result\"></div>\n</section>\n");
 
     /* ---- Features + footer ---- */
     fprintf(f,
@@ -1023,6 +1101,18 @@ static void export_web_cmd(char* line, int line_num) {
     for (int i = 0; i < n_lab_out; i++)
         fprintf(f, "%s\"%s\"", (i > 0) ? ", " : "", lab_out[i]);
     fprintf(f, "];\n");
+    if (chat_layout) {
+        /* Recurrent weights power the conversation's in-browser memory */
+        fprintf(f, "const HH = [\n");
+        int hd = africa.dims[1];
+        for (int pp = 0; pp < hd; pp++) {
+            fprintf(f, "%s[", (pp > 0) ? "," : "");
+            for (int j = 0; j < hd; j++)
+                fprintf(f, "%.10f%s", africa.w_hh[pp][j], (j < hd - 1) ? "," : "");
+            fprintf(f, "]");
+        }
+        fprintf(f, "\n];\n");
+    }
     fputs(
 "function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }\n"
 "function actF(z){ return ACT===\"relu\" ? (z>0?z:0) : ACT===\"tanh\" ? Math.tanh(z) : sigmoid(z); }\n"
@@ -1038,7 +1128,77 @@ static void export_web_cmd(char* line, int line_num) {
 "    a=z;\n"
 "  }\n"
 "  return a;\n"
+"}\n", f);
+    if (chat_layout) {
+        fputs(
+"let state=new Array(HH[0].length).fill(0);\n"
+"function forwardChat(x){\n"
+"  let a=x;\n"
+"  for(let t=0;t<W.length;t++){\n"
+"    const z=new Array(TOPO[t+1]);\n"
+"    for(let j=0;j<TOPO[t+1];j++){\n"
+"      let s=B[t][j];\n"
+"      for(let i=0;i<TOPO[t];i++) s+=a[i]*W[t][i][j];\n"
+"      if(t===0) for(let p=0;p<state.length;p++) s+=state[p]*HH[p][j];\n"
+"      z[j]= t===W.length-1 ? sigmoid(s) : actF(s);\n"
+"    }\n"
+"    a=z;\n"
+"    if(t===0) state=a.slice();\n"
+"  }\n"
+"  return a;\n"
 "}\n"
+"function escH(s){return s.replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\");}\n"
+"function answerHTML(y){\n"
+"  if(y.length===1) return y[0].toFixed(4);\n"
+"  let h='<div class=\"bars\">';\n"
+"  for(let j=0;j<y.length;j++){\n"
+"    const pct=(y[j]*100).toFixed(2);\n"
+"    const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));\n"
+"    h+=\"<div class='row'><span>\"+nm+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
+"  }\n"
+"  return h+'</div>';\n"
+"}\n"
+"function addMsg(cls,html){\n"
+"  const log=document.getElementById('chatLog');\n"
+"  const d=document.createElement('div');\n"
+"  d.className='msg '+cls;\n"
+"  d.innerHTML=html;\n"
+"  log.appendChild(d);\n"
+"  log.scrollTop=log.scrollHeight;\n"
+"}\n"
+"function sendTurn(){\n"
+"  const inp=document.getElementById('chatInput');\n"
+"  const raw=inp.value;\n"
+"  if(!raw.trim())return;\n"
+"  const parts=raw.split(',');\n"
+"  const xs=[];\n"
+"  let ok=true;\n"
+"  for(let i=0;i<parts.length;i++){\n"
+"    const v=parseFloat(parts[i].trim());\n"
+"    if(!isFinite(v)){ok=false;break;}\n"
+"    xs.push(v);\n"
+"  }\n"
+"  if(!ok||xs.length!==TOPO[0]){\n"
+"    addMsg('africa',\"I need exactly \"+TOPO[0]+\" number(s), comma-separated.\");\n"
+"    inp.value='';\n"
+"    return;\n"
+"  }\n"
+"  addMsg('user',escH(raw.trim()));\n"
+"  addMsg('africa',answerHTML(forwardChat(xs)));\n"
+"  inp.value='';\n"
+"  inp.focus();\n"
+"}\n"
+"function newSession(){\n"
+"  state=new Array(HH[0].length).fill(0);\n"
+"  document.getElementById('chatLog').innerHTML='';\n"
+"  addMsg('africa','Fresh session -- memory reset. Send me numbers.');\n"
+"}\n"
+"if(typeof document!=='undefined'&&document.getElementById('chatInput')){\n"
+"  document.getElementById('chatInput').placeholder='type '+TOPO[0]+' number(s), comma-separated';\n"
+"  document.getElementById('chatInput').addEventListener('keydown',function(e){if(e.key==='Enter')sendTurn();});\n"
+"}\n", f);
+    } else {
+        fputs(
 "function run(){\n"
 "  const xs=[];\n"
 "  for(let i=0;i<TOPO[0];i++){\n"
@@ -1054,13 +1214,18 @@ static void export_web_cmd(char* line, int line_num) {
 "    html+=\"<div class='row'><span>\"+nm+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
 "  }\n"
 "  document.getElementById('result').innerHTML=html;\n"
-"}\n"
+"}\n", f);
+    }
+    fputs(
+"const THEMES=[\"midnight\",\"daylight\",\"emerald\",\"sunset\"];\n"
 "function toggleTheme(){\n"
 "  const b=document.body;\n"
-"  b.className=(b.className==='light')?'dark':'light';\n"
+"  let i=THEMES.indexOf(b.className);\n"
+"  if(i<0)i=0;\n"
+"  b.className=THEMES[(i+1)%THEMES.length];\n"
 "  try{localStorage.setItem('anaf-theme',b.className);}catch(e){}\n"
 "}\n"
-"try{const t=localStorage.getItem('anaf-theme');if(t==='dark'||t==='light')document.body.className=t;}catch(e){}\n", f);
+"try{const t=localStorage.getItem('anaf-theme');if(THEMES.indexOf(t)>=0)document.body.className=t;}catch(e){}\n", f);
     fprintf(f, "</script>\n</body>\n</html>\n");
 
     fflush(f);
@@ -1070,9 +1235,8 @@ static void export_web_cmd(char* line, int line_num) {
     fclose(f);
 
     printf("[anaf] exported web page to '%s' (%ld bytes) -- topology [%s], %s, "
-           "%s\n", outfile, file_size, topo_str,
-           act_name((Activation)africa.activation),
-           (last_loss >= 0.0) ? "trained in this script" : "loaded brain");
+           "%s theme, %s layout\n", outfile, file_size, topo_str,
+           act_name((Activation)africa.activation), theme, layout);
 }
 
 /* ------------------------------------------------------------------ */

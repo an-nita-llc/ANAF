@@ -15,4 +15,4 @@ load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
 
 train Africa(inputs, targets) epochs=5000 lr=0.1
 
-export_web "docs/iris.html" title="Africa on real flowers" tagline="Fisher Iris, 150 samples -- enter a flower's measurements and Africa classifies it live in your browser." theme="light" button="Classify this flower" labels="setosa,versicolor,virginica" input_labels="sepal length,sepal width,petal length,petal width" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+export_web "docs/iris.html" title="Africa on real flowers" tagline="Fisher Iris, 150 samples -- send a flower's measurements and Africa classifies it live in your browser." theme="daylight" layout="chat" labels="setosa,versicolor,virginica" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
