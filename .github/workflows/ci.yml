@@ -53,6 +53,23 @@ jobs:
           grep -q "Test Africa live" docs/index.html
           grep -q "function forward" docs/index.html
           grep -q "Africa AI Engine" docs/index.html
+          grep -q "function toggleTheme" docs/index.html
+
+      - name: Iris demo page exports (v0.5)
+        run: |
+          ./anaf web/iris.anaf | tee iris_web_out.txt
+          test -s docs/iris.html
+          grep -q "setosa" docs/iris.html
+
+      - name: Real-data weather model beats baseline (v0.5)
+        run: |
+          ./anaf africa/models/weather/predict_temp.anaf | tee weather_out.txt
+          grep -E "loss=0\.0[01]" weather_out.txt
+
+      - name: Chat conversation smoke test (v0.5)
+        run: |
+          printf '0.5\nquit\n' | ./anaf africa/models/chat/demo.anaf | tee chat_out.txt
+          grep -E "\[Africa\] [0-9-]" chat_out.txt
 
       - name: Trained brain persists across processes
         run: |

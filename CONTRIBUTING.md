@@ -52,6 +52,7 @@ Create feature branches from the relevant dev branch and open pull requests agai
 - Full backpropagation-through-time and GRU-style cells (deeper temporal modeling)
 - Mini-batch training and learning-rate decay
 - A text/code tokenizer so `stream` learns characters instead of raw bytes
+- More `fetch_data.ps1` sources (World Bank indicators, more Open-Meteo cities)
 - More examples: AND / OR / NOR gates, number-sequence prediction
 
 ## License

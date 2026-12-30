@@ -6,13 +6,17 @@
  *  (.anaf) language. Zero external dependencies: standard C
  *  only (stdio, stdlib, string, math, ctype).
  *
- *  v0.3 features:
+ *  Feature highlights (v0.3 - v0.5):
  *    - Multi-hidden-layer networks:  init Africa [4 -> 8 -> 4 -> 3]
  *    - Selectable hidden activation: sigmoid (default), relu, tanh
  *    - Recurrent state (Elman): stateful train/predict + disk
  *      streaming through fixed-size state in O(1) RAM
  *    - Output budget:                speak <var> max=N
  *    - Versioned brain files (magic header + format version)
+ *    - Web export: export_web bakes the trained brain into a
+ *      static HTML page with a live in-browser playground
+ *    - Conversation: chat Africa -- interactive stdin/stdout loop
+ *      with recurrent memory carried across turns (v0.5)
  *
  *  Design pillars (unchanged since v0.1):
  *    - Static arena memory, strict bounds checking everywhere
@@ -30,7 +34,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.4"
+#define ANAF_VERSION "0.5"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -726,6 +730,52 @@ static void copy_field(char* dst, int dst_size, const char* src, int len,
     dst[len] = '\0';
 }
 
+/* Strict whitelist for labels: letters, digits, spaces, and a few
+ * punctuation characters. Anything else (quotes, backslashes, angle
+ * brackets, ampersands, ...) is rejected -- labels are the only
+ * non-numeric strings that reach the generated JavaScript, so this
+ * whitelist is a security boundary, not a suggestion. */
+static int label_ok(const char* s) {
+    for (const char* p = s; *p != '\0'; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (!(isalnum(c) || c == ' ' || c == '.' || c == '-' || c == '(' ||
+              c == ')' || c == '/' || c == '+' || c == '%' || c == ':'))
+            return 0;
+    }
+    return 1;
+}
+
+/* Split a comma-separated labels value into validated parts.
+ * Returns the number of labels (0 for an empty source). */
+static int split_labels(const char* src, char dst[MAX_DIM][24],
+                        int max_count, int line_num) {
+    if (src[0] == '\0') return 0;
+
+    char buf[256];
+    if ((int)strlen(src) >= (int)sizeof(buf))
+        fail(line_num, "labels value too long");
+    strcpy(buf, src);
+
+    int n = 0;
+    char* tok = strtok(buf, ",");
+    while (tok != NULL) {
+        trim(tok);
+        if (*tok != '\0') {
+            if (n >= max_count)
+                fail(line_num, "too many labels provided for this topology");
+            if ((int)strlen(tok) >= 24)
+                fail(line_num, "label too long (max 23 characters)");
+            if (!label_ok(tok))
+                fail(line_num, "labels may contain only letters, digits, "
+                               "spaces, and . - ( ) / + % : characters");
+            strcpy(dst[n], tok);
+            n++;
+        }
+        tok = strtok(NULL, ",");
+    }
+    return n;
+}
+
 static void export_web_cmd(char* line, int line_num) {
     char* p = line + 11; /* skip "export_web " */
 
@@ -733,7 +783,8 @@ static void export_web_cmd(char* line, int line_num) {
     if (q1 == NULL)
         fail(line_num, "syntax: export_web \"file.html\" title=\"...\" "
                        "[tagline=\"...\"] [theme=\"dark|light\"] [button=\"...\"] "
-                       "[link=\"...\"] [link_text=\"...\"]");
+                       "[link=\"...\"] [link_text=\"...\"] [labels=\"...\"] "
+                       "[input_labels=\"...\"]");
     char* q2 = strchr(q1 + 1, '"');
     if (q2 == NULL)
         fail(line_num, "unterminated filename quote");
@@ -748,6 +799,8 @@ static void export_web_cmd(char* line, int line_num) {
     char link[256] = "";
     char link_text[128] = "";
     char theme[8] = "dark";
+    char labels_buf[256] = "";
+    char input_labels_buf[256] = "";
     int have_title = 0;
 
     /* Parse key="value" options (quote-aware: values may contain spaces) */
@@ -790,9 +843,14 @@ static void export_web_cmd(char* line, int line_num) {
             copy_field(link, (int)sizeof(link), val, vlen, "link", line_num);
         } else if (strcmp(key, "link_text") == 0) {
             copy_field(link_text, (int)sizeof(link_text), val, vlen, "link_text", line_num);
+        } else if (strcmp(key, "labels") == 0) {
+            copy_field(labels_buf, (int)sizeof(labels_buf), val, vlen, "labels", line_num);
+        } else if (strcmp(key, "input_labels") == 0) {
+            copy_field(input_labels_buf, (int)sizeof(input_labels_buf), val, vlen, "input_labels", line_num);
         } else {
             fail(line_num, "unknown export_web option "
-                           "(title, tagline, theme, button, link, link_text)");
+                           "(title, tagline, theme, button, link, link_text, "
+                           "labels, input_labels)");
         }
     }
 
@@ -802,6 +860,16 @@ static void export_web_cmd(char* line, int line_num) {
         fail(line_num, "Africa must be initialized (and ideally trained) before export_web");
     if (button[0] == '\0') strcpy(button, "Ask Africa");
     if (link_text[0] == '\0') strcpy(link_text, "GitHub");
+
+    /* Split + validate optional output/input labels.
+     * Labels are the only non-numeric strings that reach the generated
+     * JavaScript, so they pass a strict whitelist (see label_ok). */
+    char lab_out[MAX_DIM][24];
+    char lab_in[MAX_DIM][24];
+    int n_lab_out = split_labels(labels_buf, lab_out,
+                                 africa.dims[africa.n_dims - 1], line_num);
+    int n_lab_in = split_labels(input_labels_buf, lab_in,
+                                africa.dims[0], line_num);
 
     FILE* f = fopen(outfile, "w");
     if (f == NULL) {
@@ -860,11 +928,16 @@ static void export_web_cmd(char* line, int line_num) {
 "footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);"
 "color:var(--muted);font-size:0.9rem}\n"
 "a{color:var(--accent)}\n"
+".toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);"
+"border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:1.1rem}\n"
 "</style>\n"
 "</head>\n"
 "<body class=\"%s\">\n"
 "<main>\n",
         esc, theme);
+
+    /* Theme toggle button (top-right) */
+    fprintf(f, "<button class=\"toggle\" onclick=\"toggleTheme()\" title=\"Switch theme\">&#9788;</button>\n");
 
     /* ---- Hero ---- */
     html_escape(title, esc, (int)sizeof(esc));
@@ -886,9 +959,14 @@ static void export_web_cmd(char* line, int line_num) {
 "<p class=\"hint\">Runs entirely in your browser: your %d inputs feed Africa's real "
 "trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>\n"
 "<div>\n", africa.dims[0]);
-    for (int i = 0; i < africa.dims[0]; i++)
-        fprintf(f, "<label>Input %d <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
-                i + 1, i);
+    for (int i = 0; i < africa.dims[0]; i++) {
+        if (i < n_lab_in)
+            fprintf(f, "<label>%s <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
+                    lab_in[i], i);
+        else
+            fprintf(f, "<label>Input %d <input type=\"number\" id=\"in%d\" step=\"any\" value=\"0\"></label>\n",
+                    i + 1, i);
+    }
     fprintf(f, "</div>\n");
     html_escape(button, esc, (int)sizeof(esc));
     fprintf(f, "<button onclick=\"run()\">%s</button>\n", esc);
@@ -941,6 +1019,10 @@ static void export_web_cmd(char* line, int line_num) {
         fprintf(f, "]");
     }
     fprintf(f, "\n];\n");
+    fprintf(f, "const LABELS = [");
+    for (int i = 0; i < n_lab_out; i++)
+        fprintf(f, "%s\"%s\"", (i > 0) ? ", " : "", lab_out[i]);
+    fprintf(f, "];\n");
     fputs(
 "function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }\n"
 "function actF(z){ return ACT===\"relu\" ? (z>0?z:0) : ACT===\"tanh\" ? Math.tanh(z) : sigmoid(z); }\n"
@@ -968,10 +1050,17 @@ static void export_web_cmd(char* line, int line_num) {
 "  let html='';\n"
 "  for(let j=0;j<y.length;j++){\n"
 "    const pct=(y[j]*100).toFixed(2);\n"
-"    html+=\"<div class='row'><span>Output \"+(j+1)+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
+"    const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));\n"
+"    html+=\"<div class='row'><span>\"+nm+\"</span><div class='bar'><div class='fill' style='width:\"+pct+\"%'></div></div><span>\"+pct+\"%</span></div>\";\n"
 "  }\n"
 "  document.getElementById('result').innerHTML=html;\n"
-"}\n", f);
+"}\n"
+"function toggleTheme(){\n"
+"  const b=document.body;\n"
+"  b.className=(b.className==='light')?'dark':'light';\n"
+"  try{localStorage.setItem('anaf-theme',b.className);}catch(e){}\n"
+"}\n"
+"try{const t=localStorage.getItem('anaf-theme');if(t==='dark'||t==='light')document.body.className=t;}catch(e){}\n", f);
     fprintf(f, "</script>\n</body>\n</html>\n");
 
     fflush(f);
@@ -984,6 +1073,108 @@ static void export_web_cmd(char* line, int line_num) {
            "%s\n", outfile, file_size, topo_str,
            act_name((Activation)africa.activation),
            (last_loss >= 0.0) ? "trained in this script" : "loaded brain");
+}
+
+/* ------------------------------------------------------------------ */
+/*  Interactive conversation (v0.5)                                     */
+/*                                                                      */
+/*  chat Africa                                                          */
+/*                                                                      */
+/*  Reads lines from stdin, parses each as a tensor (1, 2, 3  or        */
+/*  [1, 2, 3]), runs a stateful forward pass, and prints Africa's       */
+/*  response. The recurrent state carries across turns, so the          */
+/*  conversation has memory. Ends on 'quit', 'exit', or end-of-input.   */
+/*                                                                      */
+/*  Input errors inside the loop are reported and the conversation      */
+/*  continues -- this is the one place where fail-fast is deliberately  */
+/*  relaxed for user experience.                                        */
+/* ------------------------------------------------------------------ */
+
+/* Soft-parse one chat line into numbers. Returns count, or -1 on error. */
+static int chat_parse_line(const char* text, double* out, int max_len) {
+    char buf[MAX_LINE];
+    int len = (int)strlen(text);
+    if (len >= MAX_LINE) return -1;
+    strcpy(buf, text);
+
+    char* p = buf;
+    if (*p == '[') {
+        p++;
+        int l = (int)strlen(p);
+        while (l > 0 && (p[l-1] == ' ' || p[l-1] == '\t')) p[--l] = '\0';
+        if (l > 0 && p[l-1] == ']') p[l-1] = '\0';
+    }
+
+    int count = 0;
+    char* tok = strtok(p, ",");
+    while (tok != NULL) {
+        trim(tok);
+        if (*tok != '\0') {
+            double v;
+            if (count >= max_len) return -1;
+            if (!try_parse_number(tok, &v)) return -1;
+            out[count++] = v;
+        }
+        tok = strtok(NULL, ",");
+    }
+    return count;
+}
+
+static void chat_cmd(int line_num) {
+    if (!africa.initialized)
+        fail(line_num, "Africa must be initialized (or a brain loaded) before chat");
+    if (africa.n_dims < 3)
+        fail(line_num, "chat requires at least one hidden layer "
+                       "(the recurrent state is the conversation's memory)");
+
+    int n_in  = africa.dims[0];
+    int n_out = africa.dims[africa.n_dims - 1];
+
+    printf("[Africa] chat started (%d input(s) -> %d output(s), stateful).\n", n_in, n_out);
+    printf("[Africa] one line per turn: comma-separated numbers, e.g.  %s\n",
+           n_in == 1 ? "0.5" : "0.5, 0.25");
+    printf("[Africa] type 'quit' to end. The state carries across turns.\n");
+
+    char line[MAX_LINE];
+    double in_buf[MAX_DIM];
+    double act_buf[MAX_TRANS + 1][MAX_DIM];
+
+    for (;;) {
+        printf("[you] > ");
+        fflush(stdout);
+        if (fgets(line, sizeof(line), stdin) == NULL) {
+            printf("[Africa] end of input -- conversation over.\n");
+            break;
+        }
+        trim(line);
+        if (line[0] == '\0') continue;
+        if (strcmp(line, "quit") == 0 || strcmp(line, "exit") == 0) {
+            printf("[Africa] bye.\n");
+            break;
+        }
+
+        int count = chat_parse_line(line, in_buf, n_in);
+        if (count != n_in) {
+            printf("[anaf] couldn't parse that -- give me exactly %d number(s), "
+                   "comma-separated (or 'quit').\n", n_in);
+            continue;
+        }
+
+        forward(in_buf, act_buf, 1);
+        for (int q = 0; q < africa.dims[1]; q++)
+            africa.state[q] = act_buf[1][q];
+
+        printf("[Africa] ");
+        if (n_out == 1) {
+            printf("%.4f\n", act_buf[africa.n_dims - 1][0]);
+        } else {
+            printf("[");
+            for (int o = 0; o < n_out; o++)
+                printf("%.4f%s", act_buf[africa.n_dims - 1][o],
+                       (o < n_out - 1) ? ", " : "");
+            printf("]\n");
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1402,6 +1593,12 @@ static void execute_line(char* line, int line_num) {
     /* export_web "<file>" title="..." ... */
     if (strncmp(line, "export_web ", 11) == 0) {
         export_web_cmd(line, line_num);
+        return;
+    }
+
+    /* chat Africa -- interactive conversation loop (stdin <-> Africa) */
+    if (strcmp(line, "chat Africa") == 0) {
+        chat_cmd(line_num);
         return;
     }
 

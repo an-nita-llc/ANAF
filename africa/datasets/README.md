@@ -6,24 +6,33 @@ Real-world training datasets for Africa.
 
 | File | Description |
 | :--- | :--- |
-| `iris.csv` | Fisher Iris dataset — 150 samples, 4 sepal/petal measurements, `species` text-label column. |
-| `iris_onehot.csv` | Iris with one-hot-encoded targets (`is_setosa,is_versicolor,is_virginica`) — ready for `load_csv`. |
+| `iris.csv` / `iris_onehot.csv` | Fisher Iris — 150 samples, 4 measurements, one-hot species targets. Public domain. |
+| `african_macro/monrovia_weather_2024.csv` | Real daily weather, Monrovia, Liberia, 2024 (Open-Meteo, CC-BY 4.0) — raw units. |
+| `african_macro/monrovia_weather_2024_norm.csv` | Same data, min-max normalized to [0,1] — ready for `load_csv`. |
+| `african_macro/monrovia_temp_pairs.csv` | Next-day temperature pairs for prediction training. |
+| `african_macro/scaling_params.json` | Min/max metadata for inference-time normalization of real-world inputs. |
+| `SOURCES.md` | Every dataset: exact URL, retrieval date, license. |
 
-## Using a dataset with `load_csv` (v0.2+)
+## The ingestion pipeline
 
-```text
-init Africa [4 -> 8 -> 3]
-load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+`tools/fetch_data.ps1` (PowerShell, zero installs) downloads, cleans
+(drops incomplete rows), normalizes every numeric column to [0,1],
+writes scaling metadata, and regenerates SOURCES.md:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\fetch_data.ps1
 ```
 
-Format rules: plain numeric CSV, one sample per row; the first *n* columns
-are inputs, the remaining columns are targets. A header row is detected
-and skipped automatically. Blank lines are ignored.
+Adding a new source: follow the fetch → clean → normalize → write →
+document pattern in the script (World Bank indicators and more
+Open-Meteo cities are the planned next sources).
 
-## Adding new datasets
+## Rules
 
-- `.anaf` handles **numbers only**: numeric-encode categorical labels before
-  adding a dataset (one-hot encoding for classification targets — see
-  `iris_onehot.csv` as the reference).
-- Small and redistributable: keep files under ~1 MB; no proprietary or
-  personally identifiable data.
+- `.anaf` handles **numbers only**: numeric-encode categorical labels
+  (one-hot for classification targets — see `iris_onehot.csv`).
+- **Normalize to [0,1]** before training — unnormalized inputs
+  destabilize ReLU training (see the dying-ReLU warning in
+  `africa/docs/ARCHITECTURE.md`).
+- Small and redistributable: keep files under ~1 MB; open licenses only
+  (CC0, CC-BY 4.0, public domain, MIT); document everything in SOURCES.md.

@@ -1,0 +1,9 @@
+{
+  "source": "open-meteo-archive",
+  "location": "Monrovia, Liberia (6.3005, -10.7969)",
+  "period": "2024-01-01..2024-12-31",
+  "temperature_c": { "min": 23.4, "max": 29 },
+  "precipitation_mm": { "min": 0, "max": 134.7 },
+  "normalization": "min-max to [0,1]: norm = (value - min) / (max - min)",
+  "mean_prediction_baseline_mse": 0.058624
+}

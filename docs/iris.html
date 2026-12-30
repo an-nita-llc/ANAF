@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Africa on real flowers</title>
+<style>
+:root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e}
+body.light{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:48px 20px}
+h1{font-size:2.2rem;margin:0 0 8px}h2{margin-top:0}
+.tagline{color:var(--muted);font-size:1.1rem;margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;margin:24px 0}
+.hint{color:var(--muted);margin-top:0}
+label{display:block;margin:10px 0}
+input[type=number]{width:120px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;border:0;border-radius:8px;background:var(--accent);color:#00190a;cursor:pointer}
+body.light button{color:#fff}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}
+.row span:first-child{width:90px;color:var(--muted)}
+.row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+.bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--accent)}
+#result{margin-top:16px}
+.err{color:#ff6b6b}
+ul.features{color:var(--muted);padding-left:20px}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
+a{color:var(--accent)}
+.toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:1.1rem}
+</style>
+</head>
+<body class="light">
+<main>
+<button class="toggle" onclick="toggleTheme()" title="Switch theme">&#9788;</button>
+<h1>Africa on real flowers</h1>
+<p class="tagline">Fisher Iris, 150 samples -- enter a flower&#39;s measurements and Africa classifies it live in your browser.</p>
+<p class="hint">This brain was trained live by annita_africa itself (final loss 0.014109) &mdash; no frameworks were involved.</p>
+<section class="card">
+<h2>Test Africa live</h2>
+<p class="hint">Runs entirely in your browser: your 4 inputs feed Africa's real trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>
+<div>
+<label>sepal length <input type="number" id="in0" step="any" value="0"></label>
+<label>sepal width <input type="number" id="in1" step="any" value="0"></label>
+<label>petal length <input type="number" id="in2" step="any" value="0"></label>
+<label>petal width <input type="number" id="in3" step="any" value="0"></label>
+</div>
+<button onclick="run()">Classify this flower</button>
+<div id="result"></div>
+</section>
+<ul class="features">
+<li><strong>Zero dependencies</strong> &mdash; one static HTML file, no server, no build step for visitors</li>
+<li><strong>Private</strong> &mdash; inference runs client-side; nothing leaves the page</li>
+<li><strong>Transparent</strong> &mdash; Africa's exact weights are in this page's source</li>
+</ul>
+<footer>
+Built with <a href="https://github.com/an-nita-llc/ANAF">annita_africa</a> &middot; <a href="https://github.com/an-nita-llc/ANAF">View on GitHub</a> &middot; GPLv3
+</footer>
+</main>
+<script>
+const TOPO = [4,8,3];
+const ACT = "sigmoid";
+const W = [
+[[0.4837059184,1.6840111960,-9.1584199827,0.2015481125,0.4546986453,0.6083197136,-0.4408682579,-5.8101811150],[2.1736359852,15.7507406894,9.3621871449,0.2690064878,-0.0316296037,1.5819527183,-1.8532523072,-6.5959156937],[-3.0895322270,-10.0117528220,6.6371670616,-0.1923928456,-0.1748251666,-2.6127225614,2.7947205949,9.4945994189],[-1.3025516697,-15.7267764762,4.3665389464,0.3940647993,0.1912558615,-1.4484433936,0.8987812578,10.8832575098]],[[4.3553870805,-6.4726317454,-1.1643628865],[0.5580632544,7.0209804721,-7.5829553478],[-1.0750129016,-6.0359532658,6.4301162488],[-0.6116169589,-0.8364186948,-0.5031961341],[-1.2425809476,-0.9419092217,-0.8839708929],[3.0933281653,-4.5619159705,-1.6694069411],[-3.7063891824,4.9650554852,-0.9958394905],[-0.9265275720,-6.1776116523,6.2251559154]]
+];
+const B = [
+[0.4239037718,17.6530733345,-6.5820444551,-0.9986185232,-0.6470457909,0.3535853524,-0.3669849413,-10.8460528041],[-0.8994126249,0.3940533898,-2.1321441219]
+];
+const LABELS = ["setosa", "versicolor", "virginica"];
+function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }
+function actF(z){ return ACT==="relu" ? (z>0?z:0) : ACT==="tanh" ? Math.tanh(z) : sigmoid(z); }
+function forward(x){
+  let a=x;
+  for(let t=0;t<W.length;t++){
+    const z=new Array(TOPO[t+1]);
+    for(let j=0;j<TOPO[t+1];j++){
+      let sum=B[t][j];
+      for(let i=0;i<TOPO[t];i++) sum+=a[i]*W[t][i][j];
+      z[j]= t===W.length-1 ? sigmoid(sum) : actF(sum);
+    }
+    a=z;
+  }
+  return a;
+}
+function run(){
+  const xs=[];
+  for(let i=0;i<TOPO[0];i++){
+    const v=parseFloat(document.getElementById('in'+i).value);
+    if(!isFinite(v)){document.getElementById('result').innerHTML='<p class="err">Enter a number in every input.</p>';return;}
+    xs.push(v);
+  }
+  const y=forward(xs);
+  let html='';
+  for(let j=0;j<y.length;j++){
+    const pct=(y[j]*100).toFixed(2);
+    const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));
+    html+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
+  }
+  document.getElementById('result').innerHTML=html;
+}
+function toggleTheme(){
+  const b=document.body;
+  b.className=(b.className==='light')?'dark':'light';
+  try{localStorage.setItem('anaf-theme',b.className);}catch(e){}
+}
+try{const t=localStorage.getItem('anaf-theme');if(t==='dark'||t==='light')document.body.className=t;}catch(e){}
+</script>
+</body>
+</html>

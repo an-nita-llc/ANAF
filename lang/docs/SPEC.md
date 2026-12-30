@@ -1,6 +1,6 @@
 # annita_africa Language Specification
 
-**Version:** 0.3 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
+**Version:** 0.5 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
 
 ## 1. Design Principles
 
@@ -105,12 +105,22 @@ Generates a **single self-contained HTML page** with Africa's current (trained) 
 - Options (all quoted `key="value"`; values may contain spaces, including URLs):
   - `title` — **required**; page heading and `<title>`
   - `tagline` — subtitle under the heading
-  - `theme` — `"dark"` (default) or `"light"`
+  - `theme` — `"dark"` (default) or `"light"`; the page also carries a user-facing theme toggle (persisted via `localStorage`)
   - `button` — playground button label (default `Ask Africa`)
   - `link` / `link_text` — optional footer hyperlink
+  - `labels` — comma-separated output labels (e.g. `setosa,versicolor,virginica`); missing labels fall back to `Output 1..N`
+  - `input_labels` — comma-separated input-field labels; missing labels fall back to `Input 1..N`
 - The output folder must already exist.
 - The page embeds the topology, the weights (10-decimal precision), and a small generated JavaScript forward pass. Inference is stateless feed-forward; recurrent state stays native.
-- **Security:** every script-supplied string is HTML-escaped before it reaches the page; only numbers are emitted into JavaScript. The generated page has no injection path from script content.
+- **Security:** every script-supplied string is HTML-escaped before it reaches the page. Labels are the only non-numeric strings emitted into JavaScript and must pass a strict whitelist (letters, digits, spaces, and `. - ( ) / + % :` only); anything else is rejected at parse time. The generated page has no injection path from script content.
+
+### 3.12 `chat Africa`
+
+Starts an **interactive conversation** on stdin/stdout: each line the user types is parsed as a tensor (`1, 2, 3` or `[1, 2, 3]`), a stateful forward pass runs, and Africa's response is printed. The recurrent state carries across turns — the conversation has memory. Ends on `quit`, `exit`, or end-of-input (Ctrl+Z / Ctrl+D).
+
+- Requires an initialized (or loaded) brain with at least one hidden layer.
+- Input errors inside the loop are reported and the conversation continues — the one place fail-fast is deliberately relaxed for user experience.
+- Run `reset Africa` before chatting for a fresh memory.
 
 ## 4. Static Memory Limits
 
@@ -144,7 +154,8 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
 - `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 64 columns per row, no target columns, empty CSV, or static tensor limit exceeded
 - `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
-- `export_web`: missing or unquoted `title`, unknown options, invalid theme, over-long values, unterminated quotes, or a non-existent output folder
+- `export_web`: missing or unquoted `title`, unknown options, invalid theme, over-long values, unterminated quotes, labels failing the strict whitelist, or a non-existent output folder
+- `chat`: brain not initialized, or no hidden layer for recurrent memory
 
 ## 6. Security Invariants
 
@@ -179,6 +190,7 @@ program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
               | load_csv_stmt | stream_stmt | reset_stmt | export_stmt
+              | chat_stmt
 init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" [ "sigmoid" | "relu" | "tanh" ]
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
@@ -194,6 +206,8 @@ reset_stmt  ::= "reset" "Africa"
 export_stmt ::= "export_web" STRING "title=" STRING [ "tagline=" STRING ]
                 [ "theme=" STRING ] [ "button=" STRING ]
                 [ "link=" STRING ] [ "link_text=" STRING ]
+                [ "labels=" STRING ] [ "input_labels=" STRING ]
+chat_stmt   ::= "chat" "Africa"
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

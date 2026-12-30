@@ -27,10 +27,12 @@ body.light button{color:#fff}
 ul.features{color:var(--muted);padding-left:20px}
 footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
 a{color:var(--accent)}
+.toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:1.1rem}
 </style>
 </head>
 <body class="dark">
 <main>
+<button class="toggle" onclick="toggleTheme()" title="Switch theme">&#9788;</button>
 <h1>Africa AI Engine</h1>
 <p class="tagline">A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser.</p>
 <p class="hint">This brain was trained live by annita_africa itself (final loss 0.000340) &mdash; no frameworks were involved.</p>
@@ -38,8 +40,8 @@ a{color:var(--accent)}
 <h2>Test Africa live</h2>
 <p class="hint">Runs entirely in your browser: your 2 inputs feed Africa's real trained weights through a tiny generated forward pass. Nothing is sent anywhere.</p>
 <div>
-<label>Input 1 <input type="number" id="in0" step="any" value="0"></label>
-<label>Input 2 <input type="number" id="in1" step="any" value="0"></label>
+<label>first signal (0 or 1) <input type="number" id="in0" step="any" value="0"></label>
+<label>second signal (0 or 1) <input type="number" id="in1" step="any" value="0"></label>
 </div>
 <button onclick="run()">Ask Africa</button>
 <div id="result"></div>
@@ -62,6 +64,7 @@ const W = [
 const B = [
 [-3.1749696115,-0.4999342886,0.0557206910,-2.7387372796,-0.5695021267,0.8532220107],[-2.1142359029]
 ];
+const LABELS = [];
 function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }
 function actF(z){ return ACT==="relu" ? (z>0?z:0) : ACT==="tanh" ? Math.tanh(z) : sigmoid(z); }
 function forward(x){
@@ -88,10 +91,17 @@ function run(){
   let html='';
   for(let j=0;j<y.length;j++){
     const pct=(y[j]*100).toFixed(2);
-    html+="<div class='row'><span>Output "+(j+1)+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
+    const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));
+    html+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
   }
   document.getElementById('result').innerHTML=html;
 }
+function toggleTheme(){
+  const b=document.body;
+  b.className=(b.className==='light')?'dark':'light';
+  try{localStorage.setItem('anaf-theme',b.className);}catch(e){}
+}
+try{const t=localStorage.getItem('anaf-theme');if(t==='dark'||t==='light')document.body.className=t;}catch(e){}
 </script>
 </body>
 </html>

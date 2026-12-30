@@ -19,6 +19,7 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **Hardware Friendly** — trains and runs in kilobytes of static RAM on a standard CPU. No GPU required.
 - **Unbounded Context, Constant Memory** — `stream Africa` pushes files of any length through a fixed-size recurrent state: 1,000,000+ steps in seconds, O(1) RAM.
 - **The Language Builds the Website** — `export_web` bakes Africa's trained weights into one static HTML file with a live in-browser playground: host it anywhere, even GitHub Pages.
+- **It Talks Back** — `chat Africa` opens an interactive stdin/stdout conversation; the recurrent state carries memory across turns, and malformed input never crashes the session.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
 - **Fully Transparent** — every weight and every learning rule is visible. No black boxes.
@@ -67,7 +68,7 @@ Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.a
 And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
 
 ```text
-[Africa] streamed 55794 steps from 'lang/src/anaf.c': recent loss=0.014901 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+[Africa] streamed 64039 steps from 'lang/src/anaf.c': recent loss=0.014855 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
 ```
 
 Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles.
@@ -80,7 +81,35 @@ Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seco
 anaf web\landing.anaf        # writes docs/index.html -- 4.6 KB, zero dependencies
 ```
 
-The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.02 / 0.98 / 0.98 / 0.02). The page lives at `https://an-nita-llc.github.io/ANAF/` (GitHub Pages serving `docs/` from `main`).
+The generated page embeds Africa's real trained weights and a tiny JavaScript forward pass, so visitors test the AI live in their browser — server-free and offline-capable. Verified with Node: the embedded JS reproduces the XOR truth table exactly (0.02 / 0.98 / 0.98 / 0.02). The page lives at `https://an-nita-llc.github.io/ANAF/`.
+
+### Africa holds a conversation (v0.5)
+
+`africa/models/chat/demo.anaf` trains a recurrent net on a cyclic sequence, resets its memory, then `chat Africa` hands the conversation to you — an actual session:
+
+```text
+[Africa] chat started (1 input(s) -> 1 output(s), stateful).
+[you] > 0.9
+[Africa] 0.9436
+[you] > not_a_number
+[anaf] couldn't parse that -- give me exactly 1 number(s), comma-separated (or 'quit').
+[you] > 0.5
+[Africa] 0.1771
+[you] > quit
+[Africa] bye.
+```
+
+### And on real African weather data (v0.5)
+
+`tools/fetch_data.ps1` pulls 2024 daily records for Monrovia, Liberia from the Open-Meteo archive (CC-BY 4.0, no API key), normalizes every column to [0,1], and documents license + retrieval date in `africa/datasets/SOURCES.md`. Africa's next-day temperature model beats the mean-prediction baseline **4.5×**:
+
+```text
+[anaf] loaded 365 samples from 'africa/datasets/african_macro/monrovia_temp_pairs.csv': ...
+[Africa] epoch 3000/3000  loss=0.013090
+[Africa -> tomorrow] 0.4979
+```
+
+A second generated page — `docs/iris.html` (light theme, species + measurement labels) — classifies flowers live at `https://an-nita-llc.github.io/ANAF/iris.html`.
 
 ## Quickstart
 
@@ -153,7 +182,8 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `save Africa "<file>"` | Serializes the brain (versioned format with magic header). |
 | `load Africa "<file>"` | Loads and validates a previously saved brain. |
 | `load_csv <X>, <Y> "<file>" <n>` | Loads a numeric CSV: first `n` columns → X tensor, remaining → Y tensor. Header row auto-detected. |
-| `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page with a live in-browser playground. |
+| `chat Africa` | Interactive stdin/stdout conversation; the recurrent state carries memory across turns. |
+| `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: live playground, theme toggle, optional `labels=` / `input_labels=`. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
@@ -185,17 +215,28 @@ anaf/
 │   │   │   └── train.anaf         # Real-world 3-class classification from CSV
 │   │   ├── iris_relu/
 │   │   │   └── train.anaf         # Deep two-hidden-layer ReLU network on Iris
-│   │   └── context/
-│   │       └── stream_demo.anaf   # 1M-step recurrent streaming in O(1) RAM
+│   │   ├── context/
+│   │   │   └── stream_demo.anaf   # 1M-step recurrent streaming in O(1) RAM
+│   │   ├── chat/
+│   │   │   ├── demo.anaf          # Interactive conversation (recurrent memory)
+│   │   │   └── sine_sequence.csv  # Demo fixture: cyclic sequence to learn
+│   │   └── weather/
+│   │       └── predict_temp.anaf  # Real Monrovia weather: next-day temperature
 │   ├── datasets/
+│   │   ├── SOURCES.md             # Every dataset: URL, retrieval date, license
 │   │   ├── iris.csv               # Fisher Iris (raw, with species label)
-│   │   └── iris_onehot.csv        # Iris with one-hot-encoded targets
+│   │   ├── iris_onehot.csv        # Iris with one-hot-encoded targets
+│   │   └── african_macro/         # Monrovia weather 2024 (Open-Meteo, CC-BY 4.0)
 │   └── docs/
 │       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── web/
-│   └── landing.anaf               # Generates the landing page (trains + exports)
+│   ├── landing.anaf               # Generates the landing page (trains + exports)
+│   └── iris.anaf                  # Generates the Iris demo page
 ├── docs/
-│   └── index.html                 # Generated landing page (GitHub Pages artifact)
+│   ├── index.html                 # Generated landing page (GitHub Pages artifact)
+│   └── iris.html                  # Generated Iris demo page
+├── tools/
+│   └── fetch_data.ps1             # Public dataset pipeline (fetch / clean / normalize)
 ├── .gitignore
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md                # Contributor guidelines & PR rules
@@ -213,9 +254,11 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 4. Trains Africa on the real Iris CSV dataset and **asserts classification confidence**
 5. Trains a deep two-hidden-layer ReLU network on Iris and **asserts confidence**
 6. Streams the interpreter's own source through the recurrent state and **asserts the loss beats the uniform-byte baseline**
-7. Exports the landing page from `web/landing.anaf` and **asserts the generated HTML contains the playground**
-8. Verifies the saved brain loads and answers correctly in a fresh process
-9. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
+7. Exports the landing page and the Iris demo page, **asserting the playground, theme toggle, and labels are present**
+8. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
+9. Runs a piped `chat Africa` conversation and **asserts Africa responds**
+10. Verifies the saved brain loads and answers correctly in a fresh process
+11. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
 
 ## Branch Model
 
@@ -229,7 +272,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.2** — CSV dataset loader (`load_csv`) with header detection and strict validation; Iris classification on real data.
 - [x] **v0.3** — Multi-hidden-layer networks; `sigmoid`/`relu`/`tanh` activations; recurrent state (`stateful` train/predict, `reset`); `stream Africa` (1M+ steps, O(1) RAM); `speak max=N` output budget; versioned brain files.
 - [x] **v0.4** — `export_web`: the language builds its own landing page — trained weights baked into one static HTML file with a live in-browser playground.
-- [ ] **v0.5** — Text/code tokenizer; full BPTT and GRU-style cells; mini-batching and learning-rate decay.
+- [x] **v0.5 (part 1)** — `chat Africa` conversational I/O with recurrent memory; web polish (theme toggle, labeled outputs, Iris demo page); first real-data pipeline (Monrovia weather via Open-Meteo, normalized, license-documented).
+- [ ] **v0.5 (part 2)** — Character/subword tokenizer; GRU-style cells; mini-batching and learning-rate decay.
 - [ ] **v0.6** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.7** — Self-hosting: rewrite the interpreter in annita_africa itself.
 

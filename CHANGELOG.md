@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.5 (part 1: conversation, web polish, first real-data pipeline)
+
+### Added
+
+- **`chat Africa`** — interactive stdin/stdout conversation loop: each typed line becomes a stateful forward pass; the recurrent state carries memory across turns; malformed input is reported without ending the session; ends on `quit`/`exit`/EOF.
+- **export_web upgrades** — dark/light theme toggle (persisted via localStorage), `labels=` output labels, `input_labels=` input-field labels. Labels pass a strict whitelist (letters, digits, spaces, `. - ( ) / + % :`) — the only non-numeric strings that may reach generated JavaScript.
+- **Iris demo page** — `web/iris.anaf` → `docs/iris.html`: light theme, species + measurement labels.
+- **Dataset pipeline** — `tools/fetch_data.ps1` (zero-install PowerShell): fetches Open-Meteo archive data for Monrovia, Liberia (2024, CC-BY 4.0, no API key), drops incomplete rows, min-max normalizes to [0,1], writes raw + normalized + pairs CSVs, `scaling_params.json`, and regenerates `datasets/SOURCES.md` with URL/date/license.
+- **Weather model** — `africa/models/weather/predict_temp.anaf`: next-day temperature from real Monrovia data; loss 0.0131 vs 0.0586 mean-prediction baseline (4.5× better).
+- **Chat demo** — `africa/models/chat/demo.anaf` + `sine_sequence.csv`: stateful sequence learning (loss 0.0016) followed by an interactive conversation.
+- **CI**: weather loss gate, piped-chat smoke test, Iris page export gate, theme-toggle assertion.
+
+### Verified
+
+- Chat session (piped): numeric responses, graceful recovery from malformed input, clean exit.
+- Weather: 366/366 rows fetched and complete; model loss 0.0131 beats baseline 0.0586.
+- Both web pages verified under Node: exact forward passes (XOR 0.98/0.02; Iris versicolor at 1.0000), labels present, toggle present.
+- Full regression suite re-run: XOR, Iris, deep ReLU, 1M-step stream, landing export — all gates green on the portable PRNG.
+
 ## [Unreleased] — v0.4.1 (post-release portability fixes)
 
 ### Changed

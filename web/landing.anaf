@@ -21,4 +21,4 @@ data targets = [0.0, 1.0,  1.0, 0.0]
 
 train Africa(inputs, targets) epochs=8000 lr=0.5
 
-export_web "docs/index.html" title="Africa AI Engine" tagline="A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser." theme="dark" button="Ask Africa" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+export_web "docs/index.html" title="Africa AI Engine" tagline="A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser." theme="dark" button="Ask Africa" input_labels="first signal (0 or 1),second signal (0 or 1)" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"

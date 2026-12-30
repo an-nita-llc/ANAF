@@ -1,0 +1,25 @@
+// ============================================================
+//  demo.anaf -- Africa's first conversation (v0.5)
+//
+//  Trains a small recurrent net to continue a smooth cyclic
+//  sequence, resets its state, then talks to you: type numbers,
+//  Africa responds -- and remembers the conversation in its
+//  fixed-size state.
+//
+//  Run from the repository root:
+//      anaf.exe africa\models\chat\demo.anaf
+//  Then type numbers, one line per turn; 'quit' to end.
+// ============================================================
+
+init Africa [1 -> 12 -> 1]
+
+load_csv hist, nextv "africa/models/chat/sine_sequence.csv" 1
+
+// Learn to continue the sequence (stateful: the rows form one timeline)
+train Africa(hist, nextv) epochs=4000 lr=0.05 stateful
+
+// Fresh memory for the conversation
+reset Africa
+
+// Talk to Africa
+chat Africa
