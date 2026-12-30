@@ -64,7 +64,7 @@ Writes Africa's complete brain (versioned struct dump, ~195 KB — see §7) to `
 
 ### 3.7 `load Africa "<file>"`
 
-Reads a brain file and replaces the current Africa. The file is **validated before being trusted**: magic header, format version, `initialized` flag, and every dimension/activation field must be within spec. Files from v0.1/v0.2 are rejected with a clear migration message (retrain and re-save). On success, prints the loaded topology.
+Reads a brain file and replaces the current Africa. The file is **validated before being trusted**: magic header, format version, `initialized` flag, every dimension/activation field within spec, **exact file size** (no trailing bytes), and **every persisted double in the used regions** (weights, biases, recurrent weights, state) must be finite and plausibly small — corrupted files are rejected before they can poison training. Files from v0.1/v0.2 are rejected with a clear migration message (retrain and re-save). On success, prints the loaded topology.
 
 ### 3.8 `load_csv <X>, <Y> "<file>" <num_input_cols>`
 
@@ -80,6 +80,7 @@ Rules:
 - Every data row must have the same column count as the first data row.
 - Every field must pass strict number parsing; otherwise loading fails and the offending CSV line is reported.
 - At least one target column is required (`num_input_cols` < total columns).
+- `num_input_cols` must parse as a complete integer — trailing text like `2junk` is rejected, never silently truncated.
 - Limits: max 96 columns per row; results must fit within `MAX_TENSOR` (4096 elements each).
 
 > **Note:** `.anaf` handles numbers only. Categorical labels (e.g. species names) must be encoded numerically before loading — one-hot encoding is the standard approach. See `africa/datasets/README.md`.
@@ -187,8 +188,8 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `predict` input size mismatch or unknown predict options
 - `speak` with a missing name or invalid `max=` option
 - `stream` with wrong input/output topology, invalid `steps`/`lr`, unknown options, empty file, or unopenable file
-- `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, more than 96 columns per row, no target columns, empty CSV, or static tensor limit exceeded
-- `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, or out-of-range brain fields
+- `load_csv`: unopenable CSV file, non-numeric fields, inconsistent column counts, malformed column count (e.g. `1junk`), more than 96 columns per row, no target columns, empty CSV, or static tensor limit exceeded
+- `save`/`load`: missing or unclosed quotes, unopenable files, truncated/corrupted brains, wrong magic/version, out-of-range brain fields, unexpected file size, or non-finite/out-of-range weights
 - `export_web`: missing or unquoted `title`, unknown options, invalid theme/layout/accent, over-long values, unterminated quotes, labels failing the strict whitelist, `chat` layout without a hidden layer (unless in QA mode), a loaded vocabulary with a non-chat layout, or a non-existent output folder
 - `chat`: brain not initialized, or no hidden layer for recurrent memory
 - `load_vocab`: unopenable file, unknown section, invalid or non-contiguous ids, non-letter words, word/answer too long or too numerous, empty vocabulary

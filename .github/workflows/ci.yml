@@ -100,5 +100,17 @@ jobs:
           ./anaf lang/tests/invalid_dimension.anaf && exit 1 || true
           ./anaf lang/tests/invalid_tensor.anaf && exit 1 || true
           ./anaf lang/tests/invalid_csv.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_csv_cols.anaf && exit 1 || true
           ./anaf lang/tests/invalid_activation.anaf && exit 1 || true
           ./anaf lang/tests/invalid_export.anaf && exit 1 || true
+
+      - name: Corrupted brain files are rejected (hardening)
+        run: |
+          cp africa_xor.bin corrupt_nan.bin
+          printf '\xff\xff\xff\xff\xff\xff\xff\xff' | dd of=corrupt_nan.bin bs=1 seek=48 conv=notrunc 2>/dev/null
+          cp africa_xor.bin corrupt_extra.bin
+          printf 'JUNKJUNK' >> corrupt_extra.bin
+          printf 'load Africa "corrupt_nan.bin"\n' > load_nan.anaf
+          printf 'load Africa "corrupt_extra.bin"\n' > load_extra.anaf
+          ./anaf load_nan.anaf && exit 1 || true
+          ./anaf load_extra.anaf && exit 1 || true

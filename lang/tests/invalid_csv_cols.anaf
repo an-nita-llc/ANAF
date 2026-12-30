@@ -1,0 +1,4 @@
+// invalid_csv_cols.anaf -- MUST fail (used by the CI rejection test).
+// "1junk" is not a valid column count; strict parsing must reject it
+// instead of silently reading the leading 1.
+load_csv ix, iy "lang/tests/bad_data.csv" 1junk

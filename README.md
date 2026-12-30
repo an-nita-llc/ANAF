@@ -69,7 +69,7 @@ Two hidden layers + ReLU on the same Iris task (`africa/models/iris_relu/train.a
 And the recurrent streamer (`africa/models/context/stream_demo.anaf`) learns next-byte prediction from the interpreter's own source code in constant RAM:
 
 ```text
-[Africa] streamed 87032 steps from 'lang/src/anaf.c': recent loss=0.014866 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
+[Africa] streamed 89830 steps from 'lang/src/anaf.c': recent loss=0.014860 (uniform-byte baseline 0.0840) -- state: 32 doubles, O(1) RAM
 ```
 
 Verified separately: **1,000,000 streamed steps** from a 2.1 MB file in 2.3 seconds — RAM flat, state fixed at 32 doubles. (The step count grows with the engine itself — the demo streams the interpreter's own source, so it changes whenever the engine does.)
@@ -227,6 +227,7 @@ anaf/
 │   │   ├── invalid_dimension.anaf # Must-fail: dimensions exceed static limits
 │   │   ├── invalid_tensor.anaf    # Must-fail: non-numeric tensor element
 │   │   ├── invalid_csv.anaf       # Must-fail: non-numeric CSV field
+│   │   ├── invalid_csv_cols.anaf  # Must-fail: "1junk" column count
 │   │   ├── invalid_activation.anaf# Must-fail: unknown activation keyword
 │   │   └── bad_data.csv           # Malformed CSV used by invalid_csv.anaf
 │   └── docs/
@@ -293,6 +294,7 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 11. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
 12. Verifies the saved brain loads and answers correctly in a fresh process
 13. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
+14. Corrupts a brain file two ways (flipped weight bytes, appended garbage) and **asserts both are rejected**
 
 ## Branch Model
 
@@ -308,8 +310,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.4** — `export_web`: the language builds its own landing page — trained weights baked into one static HTML file with a live in-browser playground.
 - [x] **v0.5 (part 1)** — `chat Africa` conversational I/O with recurrent memory (terminal + **in-browser chat interface**); design system in the language (4 themes, accent colors, layouts, responsive CSS, labeled inputs/outputs); real-data pipeline (Monrovia weather via Open-Meteo + Liberia indicators via World Bank, normalized, license-documented).
 - [x] **v0.6** — Word-level question answering: `load_vocab` + `qa Africa` neural retrieval over a curated Liberia/Africa knowledge base, confidence-floor honest fallback, held-out-tested generalization (10/10); dataset builder + evaluator tooling.
-- [x] **v0.7 (part 1)** — Web Q&A mode: `export_web` detects a loaded vocabulary and exports a word-answering chat page (`docs/qa.html`); the numbers chat hints to it on letters; answer texts are double-escaped (JS literal + runtime HTML).
-- [ ] **v0.7 (part 2)** — Generation: open-ended answers via a character-level model + sampling; GRU-style cells; mini-batching and learning-rate decay. Design note: one-hot tensors inflate ~35× (the 4096-element cap fits only ~117 characters), so real generation needs an embedding layer — that design lands first.
+- [x] **v0.7** — Web Q&A mode: `export_web` detects a loaded vocabulary and exports a word-answering chat page (`docs/qa.html`); the numbers chat hints to it on letters; answer texts are double-escaped (JS literal + runtime HTML).
+- [ ] **v0.8** — Generation, the right way: words → sentences → your own small language model. An embedding layer lands first (one-hot tensors inflate ~35× — the 4096-element cap fits only ~117 characters), then a character-level model + sampling for open-ended answers; GRU-style cells; mini-batching and learning-rate decay.
 - [ ] **v0.6** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.7** — Self-hosting: rewrite the interpreter in annita_africa itself.
 

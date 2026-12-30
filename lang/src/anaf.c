@@ -565,8 +565,9 @@ static void load_csv_cmd(char* line, int line_num) {
 
     char* endp = NULL;
     long n_in = strtol(q2 + 1, &endp, 10);
-    if (endp == q2 + 1 || n_in < 1)
-        fail(line_num, "expected number of input columns after filename");
+    if (endp == q2 + 1 || n_in < 1 || *endp != '\0')
+        fail(line_num, "expected number of input columns after filename "
+                       "(a plain integer -- trailing text is rejected)");
 
     /* Extract the X and Y variable names */
     char x_name[MAX_NAME], y_name[MAX_NAME];
@@ -1702,6 +1703,48 @@ static void qa_chat_cmd(int line_num) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Brain file integrity (hardening)                                    */
+/*                                                                      */
+/*  A brain file is untrusted input: it can be truncated, grown, or     */
+/*  bit-flipped. Before a loaded brain is allowed anywhere near         */
+/*  training, every persisted double in the USED regions must be        */
+/*  finite and plausibly small. NaN/Inf/huge values mean corruption --  */
+/*  reject the file instead of poisoning the network.                   */
+/* ------------------------------------------------------------------ */
+
+#define BRAIN_SANITY_LIMIT 1e6
+
+static int brain_double_sane(double v) {
+    return isfinite(v) && fabs(v) <= BRAIN_SANITY_LIMIT;
+}
+
+/* Returns a description of the first corrupted region found, or
+ * NULL when the whole used region passes the sanity check. */
+static const char* brain_corruption(const AfricaBrain* b) {
+    int n_trans = b->n_dims - 1;
+    for (int t = 0; t < n_trans; t++) {
+        for (int i = 0; i < b->dims[t]; i++)
+            for (int j = 0; j < b->dims[t + 1]; j++)
+                if (!brain_double_sane(b->w[t][i][j]))
+                    return "corrupted weights (non-finite or out-of-range)";
+        for (int j = 0; j < b->dims[t + 1]; j++)
+            if (!brain_double_sane(b->b[t][j]))
+                return "corrupted biases (non-finite or out-of-range)";
+    }
+    if (b->n_dims >= 3) {
+        int h = b->dims[1];
+        for (int p = 0; p < h; p++) {
+            for (int j = 0; j < h; j++)
+                if (!brain_double_sane(b->w_hh[p][j]))
+                    return "corrupted recurrent weights (non-finite or out-of-range)";
+            if (!brain_double_sane(b->state[p]))
+                return "corrupted state (non-finite or out-of-range)";
+        }
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Interpreter: one command per line                                   */
 /* ------------------------------------------------------------------ */
 
@@ -2035,6 +2078,14 @@ static void execute_line(char* line, int line_num) {
                      file_size, (unsigned long)sizeof(AfricaBrain));
             fail(line_num, msg);
         }
+        if (file_size > (long)sizeof(AfricaBrain)) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "brain file has unexpected trailing bytes (%ld bytes, "
+                     "expected exactly %lu) -- file is corrupt",
+                     file_size, (unsigned long)sizeof(AfricaBrain));
+            fail(line_num, msg);
+        }
 
         f = fopen(q1 + 1, "rb");
         if (f == NULL) fail(line_num, "could not re-open brain file");
@@ -2057,6 +2108,15 @@ static void execute_line(char* line, int line_num) {
                 fail(line_num, "file is not a valid Africa brain (layer size out of range)");
         if (loaded.activation < ACT_SIGMOID || loaded.activation > ACT_TANH)
             fail(line_num, "file is not a valid Africa brain (unknown activation)");
+
+        /* Sanity-check every persisted double in the used regions:
+         * corruption must never reach training or inference. */
+        const char* corrupted = brain_corruption(&loaded);
+        if (corrupted != NULL) {
+            char msg[160];
+            snprintf(msg, sizeof(msg), "brain file rejected: %s", corrupted);
+            fail(line_num, msg);
+        }
 
         africa = loaded;
         printf("[Africa] loaded weights from '%s' [%d -> %d -> %d] (%s)\n",

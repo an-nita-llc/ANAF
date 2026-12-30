@@ -3,7 +3,20 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
-## [Unreleased] — v0.7 (part 1: words on the web)
+## [Unreleased] — v0.7.1 (hardening: trust nothing that comes off disk)
+
+### Fixed
+
+- **Brain file integrity** — `load` now rejects files with unexpected size (trailing bytes) and sanity-checks every persisted double in the used regions (weights, biases, recurrent weights, state): non-finite (NaN/Inf) or absurd-magnitude values are refused before they can poison training. Previously a bit-flipped weight passed validation silently.
+- **Strict `load_csv` column parsing** — `1junk` (any trailing garbage after the column count) is now rejected instead of silently read as `1`. The last unchecked `strtol` in the engine, closed.
+- README roadmap renumbered (duplicate v0.7 entries → v0.7 + v0.8).
+
+### Verified
+
+- Local: NaN-flipped weight file → rejected; appended-bytes file → rejected; `1junk` → rejected; valid brain still loads.
+- CI: new rejection test `invalid_csv_cols.anaf` + a corruption step that flips weight bytes (`dd`, offset 48) and appends garbage — both must be rejected.
+
+## [Unreleased] — v0.7 (words on the web)
 
 ### Added
 
