@@ -33,7 +33,7 @@
 <p class="kicker">The language</p>
 <h1>anaf</h1>
 <p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
-<p><span class="chip-tone t-brand">version 0.10.1</span></p>
+<p><span class="chip-tone t-brand">version 0.10.2</span></p>
 </section>
 <section class="sect prose">
 <p class="kicker">The name</p>
@@ -125,6 +125,47 @@
 <p class="kicker">Persistence</p>
 <h2>Brain files (v4).</h2>
 <p class="lede"><code>save</code> writes the network as a versioned binary (~195 KB): magic <code>ANAF</code>, version, topology, weights, biases, recurrent matrix and state. <code>load</code> validates every field before trusting the file. Trained brains are reproducible: the engine seeds its own xorshift32 PRNG, never libc <code>rand()</code> &mdash; the same script produces the same weights on every platform.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Map of the language</p>
+<h2>Command families.</h2>
+<div class="grid-3">
+<div class="card"><h3>Build</h3><p><code>init</code>, <code>reset</code> &mdash; allocate the network, clear its memory.</p></div>
+<div class="card"><h3>Feed</h3><p><code>data</code>, <code>let</code>, <code>load_csv</code>, <code>load_vocab</code>, <code>stream</code> &mdash; tensors, files and word tables into the static arena.</p></div>
+<div class="card"><h3>Train</h3><p><code>train</code>, <code>train_chars</code> &mdash; backpropagation on tensors; next-character training on text corpora.</p></div>
+<div class="card"><h3>Use</h3><p><code>predict</code>, <code>speak</code>, <code>chat</code>, <code>qa</code>, <code>generate</code>, <code>draft</code> &mdash; forward passes, conversations and gated sampling.</p></div>
+<div class="card"><h3>Audit</h3><p><code>judge</code>, <code>score_chars</code> &mdash; static syntax verdicts and held-out metrics. Honesty tooling.</p></div>
+<div class="card"><h3>Ship</h3><p><code>save</code>, <code>load</code>, <code>export_web</code>, <code>export_site</code> &mdash; brains to disk, single pages, whole websites.</p></div>
+</div>
+</section>
+<section class="sect prose">
+<p class="kicker">Walkthrough</p>
+<h2>A full session.</h2>
+<pre class="code"><span class="cm"># session 1 -- train and save</span>
+init Africa [2 -&gt; 4 -&gt; 1]
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+train Africa(inputs, targets) epochs=10000 lr=0.5
+save Africa "brain.bin"          <span class="cm"># versioned v4 file</span>
+<span class="cm"># session 2 -- a new process, the saved brain</span>
+load Africa "brain.bin"          <span class="cm"># validated before trust</span>
+predict Africa([1.0, 1.0]) -&gt; answer
+speak answer                     <span class="cm"># ~0.98 -- it learned XOR</span>
+</pre>
+<p class="lede">Two runs, two processes, one brain &mdash; the same numbers every time, on any machine that compiles the same engine.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Errors</p>
+<h2>When things go wrong.</h2>
+<pre class="code">[anaf Error][Line 3] network dimensions invalid or exceed static bounds
+[anaf Error][Line 5] non-numeric field in CSV row 4 of 'data.csv'
+[anaf Error][Line 1] not a compatible brain file (the format is versioned -- retrain and re-save)</pre>
+<p class="lede">One line in, one line out, exit code 1 &mdash; the interpreter never continues after a mistake. Common fixes: add the <code>ce</code> keyword for character models; run <code>load_vocab</code> before <code>export_site</code>; retrain after an engine upgrade (brain files are versioned); keep lines under 511 characters.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Philosophy</p>
+<h2>Why so strict?</h2>
+<p class="lede">Every restriction &mdash; static memory, bounds checks, fail-fast errors, versioned files, deterministic seeds &mdash; exists so the language can be trusted with the things that matter: your data, your models, and the code you generate with it. A tiny system you can fully audit beats a huge system you must hope about. That is the whole philosophy of anaf.</p>
 </section>
 <section class="sect">
 <p class="kicker">A real program</p>

@@ -46,6 +46,15 @@
 </div>
 </div>
 <p class="chat-trust">100% client-side &mdash; anaf's exact weights are baked into this page. No server, no login, nothing leaves your browser. <a href="privacy.html">Privacy</a></p>
+<details class="chat-about"><summary>About this brain</summary>
+<div class="card"><ul class="ob-points" style="margin:0">
+<li><strong>Topology:</strong> [62->48->14] &mdash; 6014 parameters, sigmoid activation</li>
+<li><strong>Trained on:</strong> a curated Liberia &amp; Africa knowledge base &mdash; 62 words, 14 answers</li>
+<li><strong>Honesty floor:</strong> below 30% confidence anaf answers with its fallback instead of guessing &mdash; no score is displayed; the refusal is the answer</li>
+<li><strong>Reproducible:</strong> the weights in this page's source are the exact trained numbers; regenerate them with <code>africa/models/qa/qa.anaf</code></li>
+<li><strong>Final training loss:</strong> 0.000179</li>
+</ul></div>
+</details>
 </div>
 <script>
 window.ANAF_CHAT = {

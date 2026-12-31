@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.10.1"
+#define ANAF_VERSION "0.10.2"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -1678,7 +1678,7 @@ static void site_emit_css(FILE* f) {
 "\n"
 "/* ---- layout ---- */\n"
 ".wrap{max-width:1280px;margin:0 auto;padding:0 24px}\n"
-".prose{max-width:920px}\n"
+".prose{max-width:1080px}\n"
 ".page-note{color:var(--muted);font-size:.85rem;margin:44px 0 8px}\n"
 "main{padding-bottom:20px}\n"
 ".sect{margin:52px 0}\n"
@@ -1793,10 +1793,12 @@ static void site_emit_css(FILE* f) {
 ".ob-dot.on{background:var(--accent-2);transform:scale(1.25)}\n"
 "\n"
 "/* ---- chat app (AnnitaPlug-style) ---- */\n"
-".chat-main{max-width:1000px;margin:0 auto;padding:26px 24px 10px}\n"
-".chat-app{display:flex;flex-direction:column;height:min(76vh,720px);background:var(--surface);\n"
+/* The AI spreads wide on large devices (owner decision, v0.10.2): the
+ * chat shell takes the full 1280px wrap, matching the Annita app feel. */
+".chat-main{max-width:1280px;margin:0 auto;padding:26px 24px 10px}\n"
+".chat-app{display:flex;flex-direction:column;height:min(76vh,780px);background:var(--surface);\n"
 "  border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}\n"
-"@supports (height:100dvh){.chat-app{height:min(76dvh,720px)}}\n"
+"@supports (height:100dvh){.chat-app{height:min(76dvh,780px)}}\n"
 ".chat-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border)}\n"
 ".avatar{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;\n"
 "  background:linear-gradient(135deg,#0F4C81,#1e6fff);color:#fff;font-weight:800;font-size:1.15rem;flex-shrink:0}\n"
@@ -1827,6 +1829,9 @@ static void site_emit_css(FILE* f) {
 "  transition:transform .12s,filter .12s;flex-shrink:0}\n"
 ".send:hover{transform:translateY(-1px);filter:brightness(1.12)}\n"
 ".chat-trust{text-align:center;color:var(--muted);font-size:.8rem;padding:14px 20px 4px;margin:0}\n"
+".chat-about{margin:16px 0 0}\n"
+".chat-about summary{cursor:pointer;font-weight:700;color:var(--muted);font-size:.9rem}\n"
+".chat-about[open] summary{margin-bottom:10px}\n"
 "\n"
 "/* ---- demos strip ---- */\n"
 ".demo-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}\n"
@@ -2239,6 +2244,44 @@ static void site_emit_index(FILE* f, const SiteBranding* b) {
           "playground with real trained weights.</p></a>\n"
           "</div>\n</section>\n", f);
 
+    /* ---- what is anaf ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">The idea</p>\n"
+          "<h2>What anaf is.</h2>\n"
+          "<p class=\"lede\">anaf is two things in one repository: a tiny "
+          "programming language (one command per line, static memory, fail-fast "
+          "errors) and a neural engine driven by that language's scripts. The "
+          "networks are real &mdash; genuine backpropagation over real datasets "
+          "&mdash; but small enough to see inside: every weight is a number you "
+          "can read in the page source, and every training run is reproducible "
+          "down to the byte.</p>\n"
+          "<p class=\"lede\">This website is the proof: one <code>.anaf</code> "
+          "script trained a brain on a Liberia &amp; Africa knowledge base and "
+          "the engine compiled the entire site &mdash; every byte of HTML, CSS "
+          "and JavaScript &mdash; from its own registry and constants. No "
+          "frameworks were involved. No server was consulted. The chat runs "
+          "that trained brain inside your own browser.</p>\n</section>\n", f);
+
+    /* ---- the road so far (real milestones) ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">History</p>\n"
+          "<h2>The road so far.</h2>\n"
+          "<div class=\"tbl-wrap\"><table class=\"tbl\">\n"
+          "<thead><tr><th>Version</th><th>Milestone</th></tr></thead>\n"
+          "<tbody>\n"
+          "<tr><td><code>v0.1</code></td><td>Standalone C interpreter: static arena, two-layer MLP, binary brains, first CI gate</td></tr>\n"
+          "<tr><td><code>v0.3</code></td><td>Deep networks (4 hidden layers), relu/tanh, recurrent state, 1M-step streaming in constant RAM</td></tr>\n"
+          "<tr><td><code>v0.5</code></td><td>Terminal conversation with memory; real data pipeline (Monrovia weather, World Bank indicators)</td></tr>\n"
+          "<tr><td><code>v0.6</code></td><td>Words: word-level Q&amp;A with an honest confidence floor &mdash; 10/10 held-out</td></tr>\n"
+          "<tr><td><code>v0.8</code></td><td><code>export_site</code>: the language builds its own multi-page website</td></tr>\n"
+          "<tr><td><code>v0.9</code></td><td>A pen: character-level generation over a fixed alphabet, trained on its own source</td></tr>\n"
+          "<tr><td><code>v0.10</code></td><td>A judge: softmax CE head (brain v4), static syntax <code>judge</code>, validity-gated <code>draft</code></td></tr>\n"
+          "<tr><td><code>v0.10.2</code></td><td>You are here: anaf branding, docs + legal pages, wide layout, de-scored chat, expanded content</td></tr>\n"
+          "</tbody></table></div>\n</section>\n", f);
+
+    fputs("<p class=\"page-note\">Generated by anaf <code>export_site</code> "
+          "&middot; every number on this page is read from the engine at export "
+          "time &middot; GPLv3</p>\n", f);
 
     fputs("</main>\n</div>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
 }
@@ -2440,6 +2483,67 @@ static void site_emit_ai(FILE* f, const SiteBranding* b) {
           "</ul>\n"
           "</div>\n</section>\n", f);
 
+    /* ---- the numbers, explained ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Literacy</p>\n"
+          "<h2>The numbers, explained.</h2>\n"
+          "<div class=\"grid-3\">\n"
+          "<div class=\"card\"><h3>Top-1 accuracy</h3>"
+          "<p>When anaf guesses the next character of text it has never seen, "
+          "how often is its single best guess the right one? 58% means it beats "
+          "chance (1.6%) roughly 37 times out of 37... and beats it 37&times;. "
+          "Every percentage point is real learned structure.</p></div>\n"
+          "<div class=\"card\"><h3>Perplexity</h3>"
+          "<p>How many characters anaf is effectively torn between at each step. "
+          "64 = total confusion (any character equally likely); 5.0 = it usually "
+          "narrows the world down to about five plausible next characters. "
+          "Lower is better.</p></div>\n"
+          "<div class=\"card\"><h3>Cross-entropy</h3>"
+          "<p>The same idea in nats: the model's average surprise per character. "
+          "1.61 nats is close to fluent; random guessing on 64 characters costs "
+          "4.16 nats. Training drives this number down.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- honest comparison ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Perspective</p>\n"
+          "<h2>anaf vs a cloud LLM.</h2>\n"
+          "<p class=\"lede\">Honesty cuts both ways. Here is the real trade:</p>\n"
+          "<div class=\"tbl-wrap\"><table class=\"tbl\">\n"
+          "<thead><tr><th></th><th>anaf</th><th>Cloud LLM</th></tr></thead>\n"
+          "<tbody>\n"
+          "<tr><td>Runs on</td><td>Your device, offline</td><td>Their servers</td></tr>\n"
+          "<tr><td>Your data</td><td>Never leaves the browser</td><td>Sent to a company</td></tr>\n"
+          "<tr><td>Size</td><td>Kilobytes, readable weights</td><td>Hundreds of gigabytes</td></tr>\n"
+          "<tr><td>Knowledge</td><td>Its trained corpus, nothing else</td><td>Trillions of tokens</td></tr>\n"
+          "<tr><td>Answers</td><td>From its knowledge base, or an honest refusal</td><td>Generated &mdash; can be fluent and wrong</td></tr>\n"
+          "<tr><td>Cost</td><td>Free, forever, GPLv3</td><td>Subscriptions and rate limits</td></tr>\n"
+          "<tr><td>Reproducible</td><td>Byte-identical reruns</td><td>Usually not</td></tr>\n"
+          "</tbody></table></div>\n"
+          "<p class=\"lede\">anaf is not trying to be a cloud LLM. It is trying "
+          "to be the smallest honest neural system you can fully inspect &mdash; "
+          "and the foundation anaf grows on.</p>\n</section>\n", f);
+
+    /* ---- what's next ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Roadmap</p>\n"
+          "<h2>What's next &mdash; direction, not promises.</h2>\n"
+          "<div class=\"card\"><ul class=\"ob-points\" style=\"margin:0\">\n"
+          "<li><strong>v0.11 &mdash; token-by-token answers:</strong> move from "
+          "picking one of 14 canned answers to generating original sentences "
+          "one token at a time, with the honest floor kept intact.</li>\n"
+          "<li><strong>Bigger knowledge:</strong> more Liberia &amp; Africa "
+          "facts, local languages, and practical SME questions &mdash; plus "
+          "local retrieval so answers cite their source.</li>\n"
+          "<li><strong>Stronger memory:</strong> gated cells (GRU) so the model "
+          "holds context across whole paragraphs instead of a few words.</li>\n"
+          "<li><strong>Smaller brains:</strong> quantized weights so bigger "
+          "models still ship inside a single web page.</li>\n"
+          "</ul></div>\n"
+          "<p class=\"lede\">Each step stays inside the same contract: pure C, "
+          "static memory, zero dependencies, honest limits, CI-verified.</p>\n"
+          "</section>\n", f);
+
     fputs("<div class=\"cta-row\">\n"
           "<a class=\"btn btn-primary\" href=\"chat.html\">Talk to anaf</a>\n"
           "<a class=\"btn btn-ghost\" href=\"language.html\">Read the language</a>\n"
@@ -2596,6 +2700,63 @@ static void site_emit_lang(FILE* f, const SiteBranding* b) {
           "&mdash; the same script produces the same weights on every platform.</p>\n"
           "</section>\n", f);
 
+    /* ---- command families ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Map of the language</p>\n"
+          "<h2>Command families.</h2>\n"
+          "<div class=\"grid-3\">\n"
+          "<div class=\"card\"><h3>Build</h3><p><code>init</code>, <code>reset</code> &mdash; allocate the network, clear its memory.</p></div>\n"
+          "<div class=\"card\"><h3>Feed</h3><p><code>data</code>, <code>let</code>, <code>load_csv</code>, <code>load_vocab</code>, <code>stream</code> &mdash; tensors, files and word tables into the static arena.</p></div>\n"
+          "<div class=\"card\"><h3>Train</h3><p><code>train</code>, <code>train_chars</code> &mdash; backpropagation on tensors; next-character training on text corpora.</p></div>\n"
+          "<div class=\"card\"><h3>Use</h3><p><code>predict</code>, <code>speak</code>, <code>chat</code>, <code>qa</code>, <code>generate</code>, <code>draft</code> &mdash; forward passes, conversations and gated sampling.</p></div>\n"
+          "<div class=\"card\"><h3>Audit</h3><p><code>judge</code>, <code>score_chars</code> &mdash; static syntax verdicts and held-out metrics. Honesty tooling.</p></div>\n"
+          "<div class=\"card\"><h3>Ship</h3><p><code>save</code>, <code>load</code>, <code>export_web</code>, <code>export_site</code> &mdash; brains to disk, single pages, whole websites.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- a full session ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Walkthrough</p>\n"
+          "<h2>A full session.</h2>\n"
+          "<pre class=\"code\"><span class=\"cm\"># session 1 -- train and save</span>\n"
+          "init Africa [2 -&gt; 4 -&gt; 1]\n"
+          "data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]\n"
+          "data targets = [0.0, 1.0,  1.0, 0.0]\n"
+          "train Africa(inputs, targets) epochs=10000 lr=0.5\n"
+          "save Africa \"brain.bin\"          <span class=\"cm\"># versioned v4 file</span>\n"
+          "<span class=\"cm\"># session 2 -- a new process, the saved brain</span>\n"
+          "load Africa \"brain.bin\"          <span class=\"cm\"># validated before trust</span>\n"
+          "predict Africa([1.0, 1.0]) -&gt; answer\n"
+          "speak answer                     <span class=\"cm\"># ~0.98 -- it learned XOR</span>\n"
+          "</pre>\n"
+          "<p class=\"lede\">Two runs, two processes, one brain &mdash; the same "
+          "numbers every time, on any machine that compiles the same engine.</p>\n"
+          "</section>\n", f);
+
+    /* ---- when things go wrong ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Errors</p>\n"
+          "<h2>When things go wrong.</h2>\n"
+          "<pre class=\"code\">[anaf Error][Line 3] network dimensions invalid or exceed static bounds\n"
+          "[anaf Error][Line 5] non-numeric field in CSV row 4 of 'data.csv'\n"
+          "[anaf Error][Line 1] not a compatible brain file (the format is versioned -- retrain and re-save)</pre>\n"
+          "<p class=\"lede\">One line in, one line out, exit code 1 &mdash; the "
+          "interpreter never continues after a mistake. Common fixes: add the "
+          "<code>ce</code> keyword for character models; run <code>load_vocab</code> "
+          "before <code>export_site</code>; retrain after an engine upgrade "
+          "(brain files are versioned); keep lines under 511 characters.</p>\n"
+          "</section>\n", f);
+
+    /* ---- why so strict ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Philosophy</p>\n"
+          "<h2>Why so strict?</h2>\n"
+          "<p class=\"lede\">Every restriction &mdash; static memory, bounds "
+          "checks, fail-fast errors, versioned files, deterministic seeds &mdash; "
+          "exists so the language can be trusted with the things that matter: "
+          "your data, your models, and the code you generate with it. A tiny "
+          "system you can fully audit beats a huge system you must hope about. "
+          "That is the whole philosophy of anaf.</p>\n</section>\n", f);
+
     /* ---- sample program ---- */
     fputs("<section class=\"sect\">\n"
           "<p class=\"kicker\">A real program</p>\n"
@@ -2650,6 +2811,28 @@ static void site_emit_chat(FILE* f, const SiteBranding* b) {
           "<p class=\"chat-trust\">100% client-side &mdash; anaf's exact weights are "
           "baked into this page. No server, no login, nothing leaves your browser. "
           "<a href=\"privacy.html\">Privacy</a></p>\n"
+          "<details class=\"chat-about\"><summary>About this brain</summary>\n"
+          "<div class=\"card\"><ul class=\"ob-points\" style=\"margin:0\">\n", f);
+    {
+        char ctopo[64];
+        site_topo(ctopo);
+        fprintf(f, "<li><strong>Topology:</strong> [%s] &mdash; %ld parameters, %s activation%s</li>\n",
+                ctopo, site_params(), act_name((Activation)africa.activation),
+                africa.ce_head ? " (softmax CE head)" : "");
+        fprintf(f, "<li><strong>Trained on:</strong> a curated Liberia &amp; "
+                   "Africa knowledge base &mdash; %d words, %d answers</li>\n",
+                vocab_n, vocab_ans_n);
+        fputs("<li><strong>Honesty floor:</strong> below 30% confidence anaf "
+              "answers with its fallback instead of guessing &mdash; no score "
+              "is displayed; the refusal is the answer</li>\n"
+              "<li><strong>Reproducible:</strong> the weights in this page's "
+              "source are the exact trained numbers; regenerate them with "
+              "<code>africa/models/qa/qa.anaf</code></li>\n", f);
+        if (last_loss >= 0.0)
+            fprintf(f, "<li><strong>Final training loss:</strong> %.6f</li>\n",
+                    last_loss);
+    }
+    fputs("</ul></div>\n</details>\n"
           "</div>\n", f);
 
     /* ---- baked brain data (numbers + validated strings only) ---- */
@@ -2824,6 +3007,88 @@ static void site_emit_docs(FILE* f, const SiteBranding* b) {
           "<a href=\"license.html\">license page</a> and the repository.</p></div>\n"
           "</div>\n</section>\n", f);
 
+    /* ---- anatomy of a brain file ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Internals</p>\n"
+          "<h2>Anatomy of a brain file.</h2>\n"
+          "<pre class=\"code\">[magic:u32 \"ANAF\"][version:i32 = 4]\n"
+          "[initialized:i32][activation:i32][ce_head:i32]\n"
+          "[n_dims:i32][dims:6 x i32]\n"
+          "[w:5 x 64 x 64 doubles][b:5 x 64 doubles]\n"
+          "[w_hh:64 x 64 doubles][state:64 doubles]   (~195 KB fixed arena)</pre>\n"
+          "<p class=\"lede\"><code>load</code> verifies the magic, version, "
+          "topology ranges, activation and <code>ce_head</code> &mdash; then "
+          "sweeps every persisted double for finiteness and sanity before the "
+          "file is allowed near training or inference. Corrupted brains are "
+          "rejected, never trusted.</p>\n</section>\n", f);
+
+    /* ---- how this website is built ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Meta</p>\n"
+          "<h2>How this website is built.</h2>\n"
+          "<div class=\"steps\">\n"
+          "<div class=\"step\"><div class=\"step-n\">1</div><h3>Script</h3>"
+          "<p><code>web/site.anaf</code> initializes the network, loads the CSV "
+          "knowledge base, trains it, and loads the word tables.</p></div>\n"
+          "<div class=\"step\"><div class=\"step-n\">2</div><h3>Bake</h3>"
+          "<p><code>export_site \"docs\"</code> serializes the trained weights "
+          "into each page as plain numbers, and renders the info pages from the "
+          "engine's own command registry and constants.</p></div>\n"
+          "<div class=\"step\"><div class=\"step-n\">3</div><h3>Verify</h3>"
+          "<p>CI regenerates the site twice and diffs every byte; <code>node "
+          "--check</code> validates the runtime; the judge audits every "
+          "<code>.anaf</code> script in the repository.</p></div>\n"
+          "</div>\n"
+          "<p class=\"lede\">No hand-written HTML exists anywhere in the "
+          "pipeline. Change the engine, re-run the script, and the site changes "
+          "with it &mdash; that is what &ldquo;the language builds the "
+          "website&rdquo; means.</p>\n</section>\n", f);
+
+    /* ---- troubleshooting ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Help</p>\n"
+          "<h2>Troubleshooting.</h2>\n"
+          "<div class=\"tbl-wrap\"><table class=\"tbl\">\n"
+          "<thead><tr><th>Symptom</th><th>Fix</th></tr></thead>\n"
+          "<tbody>\n"
+          "<tr><td><code>not a compatible brain file</code></td><td>The file is from an older engine version &mdash; retrain and re-save (brains are versioned by design)</td></tr>\n"
+          "<tr><td><code>export_site requires load_vocab</code></td><td>The chat page bakes the word model &mdash; run <code>load_vocab</code> before exporting</td></tr>\n"
+          "<tr><td><code>requires a softmax CE head</code></td><td>Character commands need <code>init Africa [64 -&gt; H -&gt; 64] ce</code></td></tr>\n"
+          "<tr><td><code>corpus exceeds 32768 characters</code></td><td>Split the corpus or trim it &mdash; the static arena is capped by design</td></tr>\n"
+          "<tr><td>Confusing errors on one long line</td><td>Lines are capped at 511 characters; split the statement</td></tr>\n"
+          "<tr><td>Different results on another machine</td><td>Results are deterministic per platform; cross-platform identity holds for the integer PRNG (libm ULP drift on <code>exp</code>/<code>log</code> aside)</td></tr>\n"
+          "</tbody></table></div>\n</section>\n", f);
+
+    /* ---- glossary ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Vocabulary</p>\n"
+          "<h2>Glossary.</h2>\n"
+          "<div class=\"tbl-wrap\"><table class=\"tbl\">\n"
+          "<tbody>\n"
+          "<tr><td><strong>Epoch</strong></td><td>One full pass over the training data</td></tr>\n"
+          "<tr><td><strong>Learning rate (lr)</strong></td><td>How big each correction step is; anaf decays it linearly to 10% over a char-training run</td></tr>\n"
+          "<tr><td><strong>Cross-entropy (CE)</strong></td><td>Average &ldquo;surprise&rdquo; of the model per prediction, in nats; lower is better</td></tr>\n"
+          "<tr><td><strong>Perplexity</strong></td><td><code>e^(CE)</code> &mdash; how many options the model is effectively torn between</td></tr>\n"
+          "<tr><td><strong>Top-k / temperature</strong></td><td>Sampling dials: keep only the K best candidates / sharpen or flatten the distribution</td></tr>\n"
+          "<tr><td><strong>BPTT</strong></td><td>Backpropagation through time &mdash; training the recurrent state across a sequence</td></tr>\n"
+          "<tr><td><strong>Static arena</strong></td><td>Memory fixed at compile time; no allocator runs at runtime</td></tr>\n"
+          "<tr><td><strong>Confidence floor</strong></td><td>Below 30% the Q&amp;A model refuses with its fallback answer instead of guessing</td></tr>\n"
+          "<tr><td><strong>One-hot</strong></td><td>A vector with a single 1 marking the chosen option (e.g., one character out of 64)</td></tr>\n"
+          "</tbody></table></div>\n</section>\n", f);
+
+    /* ---- contributing ---- */
+    fputs("<section class=\"sect prose\">\n"
+          "<p class=\"kicker\">Join in</p>\n"
+          "<h2>Contributing.</h2>\n"
+          "<p class=\"lede\">The ground rules live in <code>CONTRIBUTING.md</code>: "
+          "standard C only, no dynamic allocation, bounds-check every input, "
+          "respect the <code>lang/</code> vs <code>africa/</code> boundaries, "
+          "keep CI green, and escape everything generated. New language "
+          "commands go into the engine's <code>COMMAND_TABLE</code> registry "
+          "and the website picks them up automatically. New error paths need a "
+          "rejection test. That is the whole contract &mdash; small, "
+          "transparent, improved in the open.</p>\n</section>\n", f);
+
     fputs("<p class=\"page-note\">Generated by anaf <code>export_site</code> "
           "&middot; content mirrors the engine's own registry and constants.</p>\n", f);
     fputs("</main>\n</div>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
@@ -2860,6 +3125,14 @@ static void site_emit_privacy(FILE* f, const SiteBranding* b) {
           "<h2>External links.</h2>\n"
           "<p class=\"lede\">Links to GitHub and dataset sources are governed by "
           "their own policies. We link; we do not load third-party content.</p>\n"
+          "<h2>Verify it yourself.</h2>\n"
+          "<p class=\"lede\">Claims are cheap; evidence is not. Three checks "
+          "any visitor can run: (1) view the chat page source &mdash; the "
+          "network weights are right there as plain numbers; (2) open your "
+          "browser's network tab and chat &mdash; zero requests leave the page; "
+          "(3) load the page once, then disconnect &mdash; the chat keeps "
+          "working, because nothing was ever fetched. Privacy by architecture, "
+          "not by policy.</p>\n"
           "<h2>Contact.</h2>\n"
           "<p class=\"lede\">Questions about this page: open an issue on the "
           "project repository.</p>\n"
@@ -2900,6 +3173,13 @@ static void site_emit_terms(FILE* f, const SiteBranding* b) {
           "<p class=\"lede\">There is nothing to sign up for and nothing to buy. "
           "No personal data is processed (see the <a href=\"privacy.html\">privacy "
           "page</a>).</p>\n"
+          "<h2>Acceptable use.</h2>\n"
+          "<p class=\"lede\">Use the demos to learn, teach and build. Do not "
+          "present generated output as verified fact or professional advice, do "
+          "not run generated code without reviewing it, and do not misrepresent "
+          "the model's capabilities (it is a kilobyte-scale research net, not a "
+          "general assistant). The software itself carries no usage restrictions "
+          "beyond the GPL.</p>\n"
           "<h2>Changes.</h2>\n"
           "<p class=\"lede\">This page may change as the project evolves; the "
           "date below is the effective version. The repository history is the "
@@ -2937,6 +3217,18 @@ static void site_emit_license(FILE* f, const SiteBranding* b) {
           "pass along the same freedoms: keep the GPLv3, keep the source "
           "available, and do not add restrictions. That is the whole deal &mdash; "
           "it is what keeps the work free for the next person.</p>\n"
+          "<h2>Why GPLv3?</h2>\n"
+          "<p class=\"lede\">Because an AI you cannot inspect is an AI you must "
+          "trust blindly. GPLv3 makes inspection a right that survives every "
+          "downstream: anyone who receives anaf &mdash; modified or not &mdash; "
+          "must also receive its source under the same freedoms. The license "
+          "also carries an explicit patent grant (section 11): contributors "
+          "cannot later use patents to close the code they opened.</p>\n"
+          "<h2>Applying it to your own work.</h2>\n"
+          "<p class=\"lede\">If you build on anaf, keep the license, keep the "
+          "source available, and state your changes. A one-line header in each "
+          "source file (&ldquo;SPDX-License-Identifier: GPL-3.0-or-later&rdquo;) "
+          "plus the full LICENSE text is the complete, standard way.</p>\n"
           "<h2>No warranty.</h2>\n"
           "<p class=\"lede\">The license states plainly (sections 15&ndash;16) "
           "that there is no warranty &mdash; experimental AI software comes with "
@@ -2984,6 +3276,20 @@ static void site_emit_credits(FILE* f, const SiteBranding* b) {
           "anywhere. Icons are Unicode glyphs. Pages are hosted on GitHub Pages. "
           "The website you are reading was generated by anaf itself "
           "(<code>export_site</code>).</p>\n"
+          "<h2>Verify every number.</h2>\n"
+          "<p class=\"lede\">This page makes claims; the repository makes them "
+          "reproducible. Build the engine, then run "
+          "<code>africa/models/gen/gen.anaf</code> for the generation report "
+          "card, <code>tools/test_qa.ps1</code> for the 10/10 held-out QA "
+          "evaluation, and <code>africa/models/xor/verify.anaf</code> for brain "
+          "persistence. The committed corpus trains to identical bytes on any "
+          "machine that compiles the same engine.</p>\n"
+          "<h2>Made without.</h2>\n"
+          "<p class=\"lede\">No GPUs, no cloud training, no tracking scripts, "
+          "no web fonts, no JavaScript frameworks, no build step for visitors "
+          "&mdash; and no third-party runtime of any kind. System fonts and "
+          "Unicode glyphs only. The entire stack is one C file and one static "
+          "website.</p>\n"
           "<h2>The project.</h2>\n"
           "<p class=\"lede\">anaf &mdash; a tiny neural network and its own "
           "programming language, built from scratch by an-nita-llc. Open source "

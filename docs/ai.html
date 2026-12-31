@@ -121,6 +121,43 @@ printf 'judge "web/site.anaf"\n' > j.anaf &amp;&amp; anaf.exe j.anaf
 </ul>
 </div>
 </section>
+<section class="sect prose">
+<p class="kicker">Literacy</p>
+<h2>The numbers, explained.</h2>
+<div class="grid-3">
+<div class="card"><h3>Top-1 accuracy</h3><p>When anaf guesses the next character of text it has never seen, how often is its single best guess the right one? 58% means it beats chance (1.6%) roughly 37 times out of 37... and beats it 37&times;. Every percentage point is real learned structure.</p></div>
+<div class="card"><h3>Perplexity</h3><p>How many characters anaf is effectively torn between at each step. 64 = total confusion (any character equally likely); 5.0 = it usually narrows the world down to about five plausible next characters. Lower is better.</p></div>
+<div class="card"><h3>Cross-entropy</h3><p>The same idea in nats: the model's average surprise per character. 1.61 nats is close to fluent; random guessing on 64 characters costs 4.16 nats. Training drives this number down.</p></div>
+</div>
+</section>
+<section class="sect prose">
+<p class="kicker">Perspective</p>
+<h2>anaf vs a cloud LLM.</h2>
+<p class="lede">Honesty cuts both ways. Here is the real trade:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>anaf</th><th>Cloud LLM</th></tr></thead>
+<tbody>
+<tr><td>Runs on</td><td>Your device, offline</td><td>Their servers</td></tr>
+<tr><td>Your data</td><td>Never leaves the browser</td><td>Sent to a company</td></tr>
+<tr><td>Size</td><td>Kilobytes, readable weights</td><td>Hundreds of gigabytes</td></tr>
+<tr><td>Knowledge</td><td>Its trained corpus, nothing else</td><td>Trillions of tokens</td></tr>
+<tr><td>Answers</td><td>From its knowledge base, or an honest refusal</td><td>Generated &mdash; can be fluent and wrong</td></tr>
+<tr><td>Cost</td><td>Free, forever, GPLv3</td><td>Subscriptions and rate limits</td></tr>
+<tr><td>Reproducible</td><td>Byte-identical reruns</td><td>Usually not</td></tr>
+</tbody></table></div>
+<p class="lede">anaf is not trying to be a cloud LLM. It is trying to be the smallest honest neural system you can fully inspect &mdash; and the foundation anaf grows on.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Roadmap</p>
+<h2>What's next &mdash; direction, not promises.</h2>
+<div class="card"><ul class="ob-points" style="margin:0">
+<li><strong>v0.11 &mdash; token-by-token answers:</strong> move from picking one of 14 canned answers to generating original sentences one token at a time, with the honest floor kept intact.</li>
+<li><strong>Bigger knowledge:</strong> more Liberia &amp; Africa facts, local languages, and practical SME questions &mdash; plus local retrieval so answers cite their source.</li>
+<li><strong>Stronger memory:</strong> gated cells (GRU) so the model holds context across whole paragraphs instead of a few words.</li>
+<li><strong>Smaller brains:</strong> quantized weights so bigger models still ship inside a single web page.</li>
+</ul></div>
+<p class="lede">Each step stays inside the same contract: pure C, static memory, zero dependencies, honest limits, CI-verified.</p>
+</section>
 <div class="cta-row">
 <a class="btn btn-primary" href="chat.html">Talk to anaf</a>
 <a class="btn btn-ghost" href="language.html">Read the language</a>

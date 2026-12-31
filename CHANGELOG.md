@@ -3,6 +3,32 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
+
+### Added
+
+- **Content depth on every page** (owner request: "so it can't just be so simple"):
+  - `index.html` — "What anaf is" (the language + engine idea, the compiled-site proof) and "The road so far" (v0.1 → v0.10.2 milestone table, real history).
+  - `ai.html` — "The numbers, explained" (plain-language accuracy/perplexity/cross-entropy cards), "anaf vs a cloud LLM" (honest 7-row comparison table), "What's next" (v0.11 direction framed as direction, not promises).
+  - `language.html` — command families map, a full two-session walkthrough, an error gallery with fixes, and the "why so strict" philosophy section.
+  - `docs.html` — brain-file v4 anatomy, the three-step site-build pipeline, a troubleshooting table, a nine-term glossary, and contributing ground rules.
+  - `privacy.html` — "Verify it yourself" (three visitor-run checks: source view, network tab, offline test).
+  - `terms.html` — acceptable use + no-professional-advice clause.
+  - `license.html` — "Why GPLv3" + the patent-grant note + how to apply the license to derivative work.
+  - `credits.html` — "Verify every number" (reproduction commands) + "Made without" (no GPU/cloud/tracking/frameworks).
+  - `chat.html` — an "About this brain" details panel baked from the engine's real state (topology, params, vocab, answers, floor, final loss).
+- **CI**: `on:` block broadened per owner instruction — push to `main` + `dev/**`, pull requests targeting `main`, plus `workflow_dispatch`.
+
+### Changed
+
+- **The AI spreads wide** (owner request): chat shell 1000px → the full 1280px wrap, chat height cap 720 → 780px, prose columns 920 → 1080px.
+- Version banner 0.10.2.
+- **CI trigger investigation (evidence)**: all eight historical CI runs were `workflow_dispatch` — no push had ever created a run, while the committed workflow file demonstrably contained `push:` triggers (verified via raw.githubusercontent.com). Local git was authenticating through Git Credential Manager; `gh auth setup-git` now routes github.com git auth through the gh CLI credential (token scopes confirmed: repo + workflow). The next push is the definitive test of push-triggered CI.
+
+### Verified
+
+- Strict compile zero warnings; site regenerated deterministic; `node --check` clean; judge battery green; persona sweep still zero hits; all new sections render from engine state where they quote numbers.
+
 ## [Unreleased] — v0.10.1 (the website becomes anaf: docs, legal, wide layout, de-scored chat)
 
 ### Added

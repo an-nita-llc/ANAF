@@ -59,7 +59,7 @@ code{font-size:.85em;background:var(--muted-surface);border:1px solid var(--bord
 
 /* ---- layout ---- */
 .wrap{max-width:1280px;margin:0 auto;padding:0 24px}
-.prose{max-width:920px}
+.prose{max-width:1080px}
 .page-note{color:var(--muted);font-size:.85rem;margin:44px 0 8px}
 main{padding-bottom:20px}
 .sect{margin:52px 0}
@@ -174,10 +174,10 @@ pre.code .cm{color:var(--muted)}
 .ob-dot.on{background:var(--accent-2);transform:scale(1.25)}
 
 /* ---- chat app (AnnitaPlug-style) ---- */
-.chat-main{max-width:1000px;margin:0 auto;padding:26px 24px 10px}
-.chat-app{display:flex;flex-direction:column;height:min(76vh,720px);background:var(--surface);
+.chat-main{max-width:1280px;margin:0 auto;padding:26px 24px 10px}
+.chat-app{display:flex;flex-direction:column;height:min(76vh,780px);background:var(--surface);
   border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
-@supports (height:100dvh){.chat-app{height:min(76dvh,720px)}}
+@supports (height:100dvh){.chat-app{height:min(76dvh,780px)}}
 .chat-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border)}
 .avatar{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;
   background:linear-gradient(135deg,#0F4C81,#1e6fff);color:#fff;font-weight:800;font-size:1.15rem;flex-shrink:0}
@@ -207,6 +207,9 @@ pre.code .cm{color:var(--muted)}
   transition:transform .12s,filter .12s;flex-shrink:0}
 .send:hover{transform:translateY(-1px);filter:brightness(1.12)}
 .chat-trust{text-align:center;color:var(--muted);font-size:.8rem;padding:14px 20px 4px;margin:0}
+.chat-about{margin:16px 0 0}
+.chat-about summary{cursor:pointer;font-weight:700;color:var(--muted);font-size:.9rem}
+.chat-about[open] summary{margin-bottom:10px}
 
 /* ---- demos strip ---- */
 .demo-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}

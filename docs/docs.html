@@ -139,6 +139,61 @@ draft Africa lines=6 best_of=4 seed=3        <span class="cm">// validity-gated<
 <div class="card"><h3>Can I use it?</h3><p>Yes &mdash; GPLv3. Use it, study it, modify it, share it. See the <a href="license.html">license page</a> and the repository.</p></div>
 </div>
 </section>
+<section class="sect prose">
+<p class="kicker">Internals</p>
+<h2>Anatomy of a brain file.</h2>
+<pre class="code">[magic:u32 "ANAF"][version:i32 = 4]
+[initialized:i32][activation:i32][ce_head:i32]
+[n_dims:i32][dims:6 x i32]
+[w:5 x 64 x 64 doubles][b:5 x 64 doubles]
+[w_hh:64 x 64 doubles][state:64 doubles]   (~195 KB fixed arena)</pre>
+<p class="lede"><code>load</code> verifies the magic, version, topology ranges, activation and <code>ce_head</code> &mdash; then sweeps every persisted double for finiteness and sanity before the file is allowed near training or inference. Corrupted brains are rejected, never trusted.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Meta</p>
+<h2>How this website is built.</h2>
+<div class="steps">
+<div class="step"><div class="step-n">1</div><h3>Script</h3><p><code>web/site.anaf</code> initializes the network, loads the CSV knowledge base, trains it, and loads the word tables.</p></div>
+<div class="step"><div class="step-n">2</div><h3>Bake</h3><p><code>export_site "docs"</code> serializes the trained weights into each page as plain numbers, and renders the info pages from the engine's own command registry and constants.</p></div>
+<div class="step"><div class="step-n">3</div><h3>Verify</h3><p>CI regenerates the site twice and diffs every byte; <code>node --check</code> validates the runtime; the judge audits every <code>.anaf</code> script in the repository.</p></div>
+</div>
+<p class="lede">No hand-written HTML exists anywhere in the pipeline. Change the engine, re-run the script, and the site changes with it &mdash; that is what &ldquo;the language builds the website&rdquo; means.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Help</p>
+<h2>Troubleshooting.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td><code>not a compatible brain file</code></td><td>The file is from an older engine version &mdash; retrain and re-save (brains are versioned by design)</td></tr>
+<tr><td><code>export_site requires load_vocab</code></td><td>The chat page bakes the word model &mdash; run <code>load_vocab</code> before exporting</td></tr>
+<tr><td><code>requires a softmax CE head</code></td><td>Character commands need <code>init Africa [64 -&gt; H -&gt; 64] ce</code></td></tr>
+<tr><td><code>corpus exceeds 32768 characters</code></td><td>Split the corpus or trim it &mdash; the static arena is capped by design</td></tr>
+<tr><td>Confusing errors on one long line</td><td>Lines are capped at 511 characters; split the statement</td></tr>
+<tr><td>Different results on another machine</td><td>Results are deterministic per platform; cross-platform identity holds for the integer PRNG (libm ULP drift on <code>exp</code>/<code>log</code> aside)</td></tr>
+</tbody></table></div>
+</section>
+<section class="sect prose">
+<p class="kicker">Vocabulary</p>
+<h2>Glossary.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<tbody>
+<tr><td><strong>Epoch</strong></td><td>One full pass over the training data</td></tr>
+<tr><td><strong>Learning rate (lr)</strong></td><td>How big each correction step is; anaf decays it linearly to 10% over a char-training run</td></tr>
+<tr><td><strong>Cross-entropy (CE)</strong></td><td>Average &ldquo;surprise&rdquo; of the model per prediction, in nats; lower is better</td></tr>
+<tr><td><strong>Perplexity</strong></td><td><code>e^(CE)</code> &mdash; how many options the model is effectively torn between</td></tr>
+<tr><td><strong>Top-k / temperature</strong></td><td>Sampling dials: keep only the K best candidates / sharpen or flatten the distribution</td></tr>
+<tr><td><strong>BPTT</strong></td><td>Backpropagation through time &mdash; training the recurrent state across a sequence</td></tr>
+<tr><td><strong>Static arena</strong></td><td>Memory fixed at compile time; no allocator runs at runtime</td></tr>
+<tr><td><strong>Confidence floor</strong></td><td>Below 30% the Q&amp;A model refuses with its fallback answer instead of guessing</td></tr>
+<tr><td><strong>One-hot</strong></td><td>A vector with a single 1 marking the chosen option (e.g., one character out of 64)</td></tr>
+</tbody></table></div>
+</section>
+<section class="sect prose">
+<p class="kicker">Join in</p>
+<h2>Contributing.</h2>
+<p class="lede">The ground rules live in <code>CONTRIBUTING.md</code>: standard C only, no dynamic allocation, bounds-check every input, respect the <code>lang/</code> vs <code>africa/</code> boundaries, keep CI green, and escape everything generated. New language commands go into the engine's <code>COMMAND_TABLE</code> registry and the website picks them up automatically. New error paths need a rejection test. That is the whole contract &mdash; small, transparent, improved in the open.</p>
+</section>
 <p class="page-note">Generated by anaf <code>export_site</code> &middot; content mirrors the engine's own registry and constants.</p>
 </main>
 </div>
