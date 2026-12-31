@@ -2,38 +2,45 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Africa · Home</title>
-<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · Home</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
 <link rel="stylesheet" href="site.css">
 <script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <noscript><style>.splash,.onboard{display:none!important}</style></noscript>
 <body>
 <header class="nav"><div class="nav-in">
-<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
 <nav class="nav-links" id="navLinks" aria-label="Main">
 <a href="index.html" aria-current="page" class="active">Home</a>
+<a href="docs.html">Docs</a>
 <a href="ai.html">The AI</a>
-<a href="language.html">The Language</a>
-<a href="chat.html" class="nav-cta">Talk to Africa</a>
+<a href="language.html">Language</a>
+<a href="chat.html" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
 </nav>
 <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
 <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
 </div></header>
 <div id="splash" class="splash">
 <div class="splash-mark" aria-hidden="true">A</div>
-<div class="splash-name">annita_africa</div>
+<div class="splash-name">anaf</div>
 <div class="splash-bar" aria-hidden="true"><div class="splash-fill"></div></div>
 <div class="splash-status">brain trained live &middot; 6014 parameters &middot; final loss 0.000179</div>
 <button id="splashEnter" class="btn btn-splash" type="button">Enter</button>
 </div>
-<div id="onboard" class="onboard" hidden role="dialog" aria-modal="true" aria-label="Welcome to Africa">
+<div id="onboard" class="onboard" hidden role="dialog" aria-modal="true" aria-label="Welcome to anaf">
 <div class="ob-card">
 <button id="obSkip" class="ob-skip" type="button">Skip intro</button>
 <section class="ob-slide tone-brand active">
 <p class="ob-eyebrow">Welcome</p>
-<h2 class="ob-title">Meet Africa.</h2>
+<h2 class="ob-title">Meet anaf.</h2>
 <p class="ob-desc">A tiny neural network built from scratch in C &mdash; no cloud, no frameworks, no login.</p>
 <ul class="ob-points">
 <li>Runs entirely in your browser</li>
@@ -64,7 +71,7 @@
 <section class="ob-slide tone-brand">
 <p class="ob-eyebrow">Radical honesty</p>
 <h2 class="ob-title">It admits what it does not know.</h2>
-<p class="ob-desc">Below the confidence floor Africa refuses instead of guessing &mdash; transparency by design, not by accident.</p>
+<p class="ob-desc">Below the confidence floor anaf refuses instead of guessing &mdash; transparency by design, not by accident.</p>
 <ul class="ob-points">
 <li>No hallucinated answers</li>
 <li>Confidence shown on every reply</li>
@@ -97,9 +104,9 @@
 <div class="wrap">
 <main>
 <section class="hero">
-<p class="kicker">annita_africa v0.10 &middot; built from scratch in C &middot; topology [62->48->14]</p>
-<h1>Africa</h1>
-<p class="lede">A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks.</p>
+<p class="kicker">anaf v0.10.1 &middot; built from scratch in C &middot; topology [62->48->14]</p>
+<h1>anaf</h1>
+<p class="lede">A tiny neural network built from scratch. anaf answers questions in words, entirely in your browser -- no cloud, no login, no frameworks.</p>
 <div class="stats">
 <div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000179</span></div>
 <div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">62 <small>words</small></span></div>
@@ -107,7 +114,7 @@
 <div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">6014</span></div>
 </div>
 <div class="cta-row">
-<a class="btn btn-primary" href="chat.html">Talk to Africa</a>
+<a class="btn btn-primary" href="chat.html">Talk to anaf</a>
 <a class="btn btn-ghost" href="ai.html">How it works</a>
 <a class="btn btn-ghost" href="language.html">The language</a>
 </div>
@@ -124,14 +131,14 @@
 <section class="sect">
 <p class="kicker">Built by its own language</p>
 <h2>The website is a compiled artifact.</h2>
-<p class="lede">This page was not hand-written. One script trained the brain, and the engine baked the entire site &mdash; every byte of HTML, CSS and JavaScript was emitted by annita_africa itself.</p>
+<p class="lede">This page was not hand-written. One script trained the brain, and the engine baked the entire site &mdash; every byte of HTML, CSS and JavaScript was emitted by anaf itself.</p>
 <pre class="code"><span class="cm">// the script that builds this website</span>
 init Africa [62 -&gt; 48 -&gt; 14]
 load_csv questions, answers ".../africa_qa_train.csv" 62
 train Africa(questions, answers) epochs=12000 lr=0.1
 load_vocab ".../africa_qa.vocab"
 <span class="cm">// one command bakes the whole site:</span>
-export_site "docs" title="Africa" tagline="..."
+export_site "docs" title="anaf" tagline="..."
 </pre>
 <p><a class="btn btn-ghost" href="language.html">Read the language reference &rarr;</a></p>
 </section>
@@ -139,9 +146,9 @@ export_site "docs" title="Africa" tagline="..."
 <p class="kicker">More to explore</p>
 <h2>Test it, then read it.</h2>
 <div class="demo-row">
-<a class="card" href="chat.html"><span class="chip-tone t-ok">Live</span><h3>Talk to Africa</h3><p>Ask about Liberia and Africa in words &mdash; every answer carries its confidence, and unknowns get an honest refusal.</p></a>
+<a class="card" href="chat.html"><span class="chip-tone t-ok">Live</span><h3>Talk to anaf</h3><p>Ask about Liberia and Africa in words &mdash; clean answers, and an honest refusal whenever it does not know.</p></a>
 <a class="card" href="qa.html"><span class="chip-tone t-brand">Classic</span><h3>QA page</h3><p>The original single-file question-answering demo, same brain, same honest floor.</p></a>
-<a class="card" href="iris.html"><span class="chip-tone t-info">Numbers</span><h3>Flower classification</h3><p>Africa sorts Iris flowers live from measurements &mdash; a numeric playground with real trained weights.</p></a>
+<a class="card" href="iris.html"><span class="chip-tone t-info">Numbers</span><h3>Flower classification</h3><p>anaf sorts Iris flowers live from measurements &mdash; a numeric playground with real trained weights.</p></a>
 </div>
 </section>
 </main>

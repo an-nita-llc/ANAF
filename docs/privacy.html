@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · Privacy</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
+<nav class="nav-links" id="navLinks" aria-label="Main">
+<a href="index.html">Home</a>
+<a href="docs.html">Docs</a>
+<a href="ai.html">The AI</a>
+<a href="language.html">Language</a>
+<a href="chat.html" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
+</nav>
+<button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
+<button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
+</div></header>
+<div class="wrap">
+<main>
+<section class="hero">
+<p class="kicker">Legal</p>
+<h1>Privacy.</h1>
+<p class="lede">Short version: this website cannot collect anything about you, because there is nothing here to collect it with.</p>
+</section>
+<section class="sect prose">
+<h2>No server, no tracking.</h2>
+<p class="lede">Every page on this site is a static file. There is no backend, no database, no analytics, no advertising, no cookies and no account system. The hosting provider (GitHub Pages) may keep standard server logs for the static files themselves; anaf has no access to them.</p>
+<h2>The chat runs on your device.</h2>
+<p class="lede">The chat page contains the trained neural network inside the page source. When you type a question, it is processed by JavaScript in your own browser. Nothing is transmitted anywhere &mdash; there is nowhere to send it. You can verify this yourself: view the page source and watch the network tab while chatting.</p>
+<h2>What your browser does store.</h2>
+<p class="lede">Two preferences live in your browser's local storage, on your device only: your theme choice (light/dark) and whether you have seen the welcome tour. Clearing your browser data removes them; nothing else is stored.</p>
+<h2>External links.</h2>
+<p class="lede">Links to GitHub and dataset sources are governed by their own policies. We link; we do not load third-party content.</p>
+<h2>Contact.</h2>
+<p class="lede">Questions about this page: open an issue on the project repository.</p>
+<p class="page-note">Effective: 2026-12-31 &middot; anaf by an-nita-llc &middot; GPLv3</p>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

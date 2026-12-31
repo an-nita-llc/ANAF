@@ -3,6 +3,29 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.10.1 (the website becomes anaf: docs, legal, wide layout, de-scored chat)
+
+### Added
+
+- **`docs.html`** — documentation hub: getting started, page guide, full command reference rendered from `COMMAND_TABLE`, the generative guide (train → score → generate → draft), the model zoo (8 models), dataset/tool license table, and an FAQ.
+- **Four legal pages** — `privacy.html` (the site collects nothing; client-side inference; localStorage = theme + tour only), `terms.html` (as-is, experimental AI output, no accounts/payments), `license.html` (GPLv3 in human terms + link to the full text), `credits.html` (every dataset with source + license, built-with list). Linked from a new legal section in the nav drawer (the footer stays removed per owner decision).
+- **AI page expansion** — report card table (held-out accuracy/perplexity/CE, QA 10/10, judge 14/14, determinism), "how it thinks" (alphabet / next-char CE training / seeded sampling), "what it studied" (corpus provenance), "try it yourself" (build + run commands).
+- **Language page expansion** — "the name" section (anaf branding vs. the legacy `Africa` keyword, with the versioned-migration rationale), reliability (fail-fast contract), persistence (brain v4).
+- **CI**: site gate now checks the five new pages, the `nav-legal` drawer, and asserts the chat has NO suggestion chips and site.js has NO confidence-bar code (regression guards for the de-scored UX).
+
+### Changed
+
+- **Branding**: the website, chat persona and generated copy now say **anaf** everywhere (site title/brand/hero/greeting/hints, nav CTA "Talk to anaf", export_web legacy pages included). Deliberately kept: the language keyword `Africa` in scripts, engine console `[Africa]` output, and CLI error messages (renaming those is a versioned language migration, not a copy edit — documented on the language page). Continent references ("Liberia and Africa knowledge base") unchanged.
+- **Layout**: wide fluid wrap (960px → 1280px) so pages spread on wider devices like the Annita main web app; chat shell 760px → 1000px; large-screen hero/type scale; mobile upgrades: safe-area insets (notched devices), `dvh` chat height, 2-col stats / 1-col grids, scrollable table wrappers, tighter type.
+- **Chat UX (owner decision)**: suggestion chips removed; confidence bars/percentages removed — answers render as clean Claude/ChatGPT-style bubbles. The model-side honesty is unchanged: the 0.30 floor and last-answer fallback still operate; the refusal simply arrives as plain text.
+- Version banner 0.10.1; corpus rebuilt (site.anaf copy changes; byte-count coincidentally identical at 17,876 chars).
+
+### Verified
+
+- Strict compile zero warnings; corpus-refreshed gen model: **top-1 58.20%**, **perplexity 5.0** (uniform 64), CE 1.6118 — 13 points above the CI floor of 45.
+- Site regeneration deterministic (11 files byte-identical across runs — re-verified post-rebrand), `node --check` clean, QA simulation on the baked brain still answers capital→monrovia, hello→greeting, unknown→honest fallback.
+- Judge battery re-run: valid files 100%, syntax fixtures still caught.
+
 ## [Unreleased] — v0.10 (the judge arrives: CE head, static syntax judge, validity-gated drafting)
 
 ### Added

@@ -2,20 +2,27 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Africa · Live Chat</title>
-<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · Live Chat</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
 <link rel="stylesheet" href="site.css">
 <script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 <header class="nav"><div class="nav-in">
-<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
 <nav class="nav-links" id="navLinks" aria-label="Main">
 <a href="index.html">Home</a>
+<a href="docs.html">Docs</a>
 <a href="ai.html">The AI</a>
-<a href="language.html">The Language</a>
-<a href="chat.html" aria-current="page" class="nav-cta">Talk to Africa</a>
+<a href="language.html">Language</a>
+<a href="chat.html" aria-current="page" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
 </nav>
 <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
 <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
@@ -25,30 +32,20 @@
 <div class="chat-head">
 <div class="avatar" aria-hidden="true">A</div>
 <div>
-<div class="chat-title">Africa</div>
+<div class="chat-title">anaf</div>
 <div class="chat-status"><span class="dot" aria-hidden="true"></span> online &mdash; runs in your browser</div>
 </div>
 <button id="newSession" class="btn btn-ghost btn-sm ghost" type="button">New session</button>
 </div>
 <div class="chat-log" id="chatLog" role="log" aria-live="polite">
-<noscript><div class="msg ai">The live chat needs JavaScript to run Africa's forward pass in your browser.</div></noscript>
-</div>
-<div class="chips" id="chips" role="group" aria-label="Suggested questions">
-<button class="chip" type="button">what is the capital of liberia</button>
-<button class="chip" type="button">describe the flag of liberia</button>
-<button class="chip" type="button">when did liberia gain freedom</button>
-<button class="chip" type="button">name the tallest mountain in africa</button>
-<button class="chip" type="button">what desert is in africa</button>
-<button class="chip" type="button">which rivers are great in africa</button>
-<button class="chip" type="button">who are you tell me</button>
-<button class="chip" type="button">hello</button>
+<noscript><div class="msg ai">The live chat needs JavaScript to run anaf's forward pass in your browser.</div></noscript>
 </div>
 <div class="chat-input">
-<input type="text" id="chatInput" placeholder="ask a question in words" aria-label="Your question" autocomplete="off" maxlength="200">
+<input type="text" id="chatInput" placeholder="ask anaf a question" aria-label="Your question" autocomplete="off" maxlength="200">
 <button id="sendBtn" class="send" type="button" aria-label="Send">&#10148;</button>
 </div>
 </div>
-<p class="chat-trust">100% client-side &mdash; Africa's exact weights are baked into this page. No server, no login, nothing leaves your browser.</p>
+<p class="chat-trust">100% client-side &mdash; anaf's exact weights are baked into this page. No server, no login, nothing leaves your browser. <a href="privacy.html">Privacy</a></p>
 </div>
 <script>
 window.ANAF_CHAT = {
@@ -79,7 +76,7 @@ answers: [
 ],
 floor: 0.30,
 hint: "I do not know those words -- try: capital, flag, language, independence, currency, rivers, mountains, desert, or hello.",
-greeting: "Hi, I'm Africa -- a tiny neural network built from scratch. Ask me about Liberia and Africa: capital, flag, language, independence, currency, rivers, mountains, desert. Or just say hello."
+greeting: "Hi, I'm anaf -- a tiny neural network built from scratch. Ask me about Liberia and Africa: capital, flag, language, independence, currency, rivers, mountains, desert. Or just say hello."
 };
 </script>
 <script src="site.js"></script>

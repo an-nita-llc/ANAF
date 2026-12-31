@@ -124,14 +124,6 @@ if(D&&log){
     log.scrollTop=log.scrollHeight;
     return d;
   }
-  function confBar(conf,fallback){
-    var pct=Math.round(conf*100);
-    var tone=fallback?'t-warn':conf>=0.8?'t-ok':conf>=0.5?'t-info':'t-warn';
-    var label=fallback?'below floor':'confidence';
-    return "<div class='conf'><span class='conf-k'>"+label+"</span>"+
-      "<span class='conf-bar'><span class='conf-fill "+tone+"' style='width:"+pct+"%'></span></span>"+
-      "<span class='conf-pct'>"+pct+"%</span></div>";
-  }
   var typer=null;
   function dropTyper(){if(typer){typer.remove();typer=null;}}
   function respond(ids){
@@ -143,10 +135,9 @@ if(D&&log){
     var best=0,bv=-1;
     for(var j=0;j<y.length;j++)if(y[j]>bv){bv=y[j];best=j;}
     if(bv<D.floor){
-      addMsg('ai',escH(D.answers[D.answers.length-1])+confBar(bv,true)+
-        "<div class='conf-note'>honest fallback \u2014 no confident match in my knowledge base</div>",'fallback');
+      addMsg('ai',escH(D.answers[D.answers.length-1]));
     }else{
-      addMsg('ai',escH(D.answers[best])+confBar(bv,false));
+      addMsg('ai',escH(D.answers[best]));
     }
   }
   function ask(text){
@@ -164,12 +155,6 @@ if(D&&log){
   function submit(){if(!input)return;var v=input.value;input.value='';ask(v);input.focus();}
   if(sendBtn)sendBtn.addEventListener('click',submit);
   if(input)input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();submit();}});
-  var chips=document.getElementById('chips');
-  if(chips)chips.addEventListener('click',function(e){
-    var t=e.target;
-    while(t&&t!==chips&&!(t.className&&String(t.className).indexOf('chip')>=0))t=t.parentNode;
-    if(t&&t!==chips&&t.textContent)ask(t.textContent);
-  });
   var ns=document.getElementById('newSession');
   if(ns)ns.addEventListener('click',function(){
     dropTyper();

@@ -23,4 +23,4 @@ train Africa(questions, answers) epochs=12000 lr=0.1
 
 load_vocab "africa/datasets/qa/africa_qa.vocab"
 
-export_web "docs/qa.html" title="Ask Africa" tagline="A tiny neural network that answers questions in words -- trained on a Liberia and Africa knowledge base, running entirely in your browser." theme="emerald" layout="chat" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+export_web "docs/qa.html" title="Ask anaf" tagline="A tiny neural network that answers questions in words -- trained on a Liberia and Africa knowledge base, running entirely in your browser." theme="emerald" layout="chat" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"

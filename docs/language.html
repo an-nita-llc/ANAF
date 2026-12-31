@@ -2,20 +2,27 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Africa · The Language</title>
-<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · The Language</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
 <link rel="stylesheet" href="site.css">
 <script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 <header class="nav"><div class="nav-in">
-<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
 <nav class="nav-links" id="navLinks" aria-label="Main">
 <a href="index.html">Home</a>
+<a href="docs.html">Docs</a>
 <a href="ai.html">The AI</a>
-<a href="language.html" aria-current="page" class="active">The Language</a>
-<a href="chat.html" class="nav-cta">Talk to Africa</a>
+<a href="language.html" aria-current="page" class="active">Language</a>
+<a href="chat.html" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
 </nav>
 <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
 <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
@@ -24,9 +31,14 @@
 <main>
 <section class="hero">
 <p class="kicker">The language</p>
-<h1>annita_africa</h1>
+<h1>anaf</h1>
 <p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
-<p><span class="chip-tone t-brand">version 0.10</span></p>
+<p><span class="chip-tone t-brand">version 0.10.1</span></p>
+</section>
+<section class="sect prose">
+<p class="kicker">The name</p>
+<h2>anaf &mdash; and the legacy keyword.</h2>
+<p class="lede">The language is called <strong>anaf</strong>: the file extension is <code>.anaf</code>, the engine binary is <code>anaf</code>. Inside scripts, the network keyword is still <code>Africa</code> &mdash; a historical name kept so every existing script keeps running: <code>init Africa [64 -&gt; 48 -&gt; 64] ce</code>. Renaming a language keyword is a deliberate, versioned migration, never a silent change.</p>
 </section>
 <section class="sect">
 <p class="kicker">Design principles</p>
@@ -104,10 +116,20 @@
 <li><strong>Deterministic.</strong> With the fixed seed, the same script on the same platform produces identical results.</li>
 </ul></div>
 </section>
+<section class="sect prose">
+<p class="kicker">Reliability</p>
+<h2>Fail fast, by contract.</h2>
+<p class="lede">Every error prints <code>[anaf Error][Line N]</code> and exits with code 1 &mdash; the interpreter never continues after a mistake. Detected conditions include malformed topology, out-of-range layer sizes, non-numeric tensor elements, bad CSV fields (trailing garbage like <code>1junk</code> is rejected), brain-file corruption (magic, version, dimensions and a finiteness sweep of every persisted double are all checked) and unknown options. Every limit is a compile-time constant; exceeding one is a clean error, never memory corruption.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Persistence</p>
+<h2>Brain files (v4).</h2>
+<p class="lede"><code>save</code> writes the network as a versioned binary (~195 KB): magic <code>ANAF</code>, version, topology, weights, biases, recurrent matrix and state. <code>load</code> validates every field before trusting the file. Trained brains are reproducible: the engine seeds its own xorshift32 PRNG, never libc <code>rand()</code> &mdash; the same script produces the same weights on every platform.</p>
+</section>
 <section class="sect">
 <p class="kicker">A real program</p>
 <h2>Everything above, in six lines.</h2>
-<pre class="code"><span class="cm">// train.anaf -- Africa learns XOR</span>
+<pre class="code"><span class="cm">// train.anaf -- anaf learns XOR</span>
 init Africa [2 -&gt; 4 -&gt; 1]
 data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
 data targets = [0.0, 1.0,  1.0, 0.0]

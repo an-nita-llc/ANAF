@@ -50,7 +50,7 @@ jobs:
         run: |
           ./anaf web/landing.anaf | tee web_out.txt
           test -s docs/index.html
-          grep -q "Talk to Africa" docs/index.html
+          grep -q "Talk to anaf" docs/index.html
           grep -q "function forward" docs/index.html
           grep -q "function forwardChat" docs/index.html
           grep -q "const HH" docs/index.html
@@ -69,9 +69,9 @@ jobs:
           test -s docs/qa.html
           grep -q "const VOCAB" docs/qa.html
           grep -q "const ANSWERS" docs/qa.html
-          grep -q "Ask Africa questions live" docs/qa.html
+          grep -q "Ask anaf questions live" docs/qa.html
 
-      - name: Full website exports (v0.8)
+      - name: Full website exports (v0.10.1)
         run: |
           ./anaf web/site.anaf | tee site_out.txt
           grep -q "exported site" site_out.txt
@@ -79,15 +79,23 @@ jobs:
           test -s docs/ai.html
           test -s docs/language.html
           test -s docs/chat.html
+          test -s docs/docs.html
+          test -s docs/privacy.html
+          test -s docs/terms.html
+          test -s docs/license.html
+          test -s docs/credits.html
           test -s docs/site.css
           test -s docs/site.js
           grep -q 'id="splash"' docs/index.html
           grep -q 'id="onboard"' docs/index.html
-          grep -q "Talk to Africa" docs/chat.html
+          grep -q "Talk to anaf" docs/chat.html
           grep -q "window.ANAF_CHAT" docs/chat.html
           grep -q "export_site" docs/language.html
           grep -q "MAX_STREAM" docs/language.html
-          grep -q "What Africa is not" docs/ai.html
+          grep -q "What anaf is not" docs/ai.html
+          grep -q "nav-legal" docs/site.css
+          ! grep -q 'class="chip"' docs/chat.html
+          ! grep -q "conf-bar" docs/site.js
           node --check docs/site.js
 
       - name: Africa writes its own language (v0.10)

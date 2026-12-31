@@ -191,7 +191,7 @@ anaf.exe africa\models\gen\gen.anaf    # trains (500 epochs), scores, generates,
 Actual held-out numbers (the XOR training script as unseen text, 24-file corpus):
 
 ```text
-[africa] scored 933 positions: top-1 next-char accuracy 53.16% (uniform baseline 1.56%), mean CE 1.732990 nats, perplexity 5.7 (uniform = 64)
+[africa] scored 933 positions: top-1 next-char accuracy 58.20% (uniform baseline 1.56%), mean CE 1.611801 nats, perplexity 5.0 (uniform = 64)
 ```
 
 The gate at work — `draft Africa` samples 4 candidate programs, judges every line statically, prints the best:
@@ -409,7 +409,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.7** — Web Q&A mode: `export_web` detects a loaded vocabulary and exports a word-answering chat page (`docs/qa.html`); the numbers chat hints to it on letters; answer texts are double-escaped (JS literal + runtime HTML).
 - [x] **v0.8** — `export_site`: the language builds the whole website — splash + onboarding deck, AI + language info pages (self-described from the engine's real state and command registry), and an AnnitaPlug-style live chat page with the trained word model baked in; shared light/dark design system + runtime; fail-closed preconditions; CI gate.
 - [x] **v0.9 (part 1)** — Generation, the first pen: `train_chars` + `generate Africa` + `score_chars` over a fixed 64-character alphabet; trained on the repo's own `.anaf` source; held-out top-1 next-char accuracy ~49% (uniform baseline 1.6%); seeded deterministic sampling with temperature, top-k and repetition penalty; CI accuracy floor + byte-identical determinism diff.
-- [x] **v0.10** — Generation, the right way (shipped v0.9 part 2): softmax + cross-entropy head (`init ... ce`, brain format v4), linear lr decay, the static syntax `judge`, and validity-gated `draft Africa` (best-of-K candidates, per-line verdicts, comment-spam-proof ranking). Held-out top-1 **53.16%**, perplexity **5.7** (uniform = 64) on the 24-file corpus; CI judge gate over every real script.
+- [x] **v0.10** — Generation, the right way (shipped v0.9 part 2): softmax + cross-entropy head (`init ... ce`, brain format v4), linear lr decay, the static syntax `judge`, and validity-gated `draft Africa` (best-of-K candidates, per-line verdicts, comment-spam-proof ranking). CI judge gate over every real script.
+- [x] **v0.10.1** — Website round: site/app/language branding unified under **anaf** (engine keyword `Africa` and CLI console kept for compatibility, documented on the language page); new `docs.html` hub + four legal pages (privacy/terms/license/credits) linked from the nav drawer; wide fluid layout (1280px) + Annita-app-style mobile handling (safe-area, dvh, drawer nav); chat de-scored per owner decision — no suggestion chips, no confidence bars (clean Claude/ChatGPT-style bubbles; the model's honest floor is unchanged); richer AI + language content (report card, how-it-thinks, name/reliability/persistence sections). Corpus-refreshed gen model: top-1 **58.20%**, perplexity **5.0** (uniform = 64).
 - [ ] **v0.11** — GRU-style cells, embedding layer (one-hot tensors inflate ~35× — the 4096-element cap fits only ~117 characters), mini-batching; bigger static limits; drafts that are *executed* in a sandboxed pass before being shown.
 - [ ] **v0.12** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.13** — Self-hosting: rewrite the interpreter in annita_africa itself.

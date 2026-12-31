@@ -163,10 +163,12 @@ Generates a complete **multi-page static website** into an existing folder `<dir
 | File | Contents |
 | :--- | :--- |
 | `index.html` | Splash/loading screen, a 5-slide onboarding deck (remembered via `localStorage`, skip/back/next/swipe/keyboard), and a landing page with the engine's live stats |
-| `ai.html` | The AI page: real topology, activation, parameter count, final loss, vocabulary size, answer count and brain file size — all read from the engine at export time, plus a "what Africa is not" honesty box |
+| `ai.html` | The AI page: real topology, activation, parameter count, final loss, vocabulary size, answer count and brain file size — all read from the engine at export time — plus the report card, how-it-thinks, a "what anaf is not" honesty box |
 | `language.html` | Rendered from the engine's own command registry (`COMMAND_TABLE`) and the real compile-time constants — the page cannot drift from the code |
-| `chat.html` | AnnitaPlug-style live chat: the trained word model (weights + vocabulary + answers) baked into a data block; the same QA semantics as `qa Africa` (0.30 floor, last-answer fallback, unknown-word hint) with confidence bars and suggested questions |
-| `site.css` | Shared design system: light/dark themes, responsive layout, reduced-motion support |
+| `chat.html` | Live chat: the trained word model (weights + vocabulary + answers) baked into a data block; the same QA semantics as `qa Africa` (0.30 floor, last-answer fallback, unknown-word hint). Output is clean answer bubbles — the confidence floor still applies inside the model, but no score is displayed (owner decision, v0.10.1) |
+| `docs.html` | Documentation hub: getting started, page guide, full command reference (from the registry), the generative guide, the model zoo, dataset/tool licenses, and an FAQ |
+| `privacy.html`, `terms.html`, `license.html`, `credits.html` | Legal pages: what the site does NOT collect (everything runs client-side), terms of use, the GPLv3 in human terms, and full dataset credits/licenses |
+| `site.css` | Shared design system: light/dark themes, wide fluid layout (1280px wrap), safe-area + dvh mobile handling, reduced-motion support |
 | `site.js` | Shared runtime: theme toggle, mobile nav, splash dismissal, onboarding controller, chat engine |
 
 - **Options:** `title` (required), `tagline`, `link`, `link_text`. All values are length-checked (`copy_field`) and HTML-escaped; answer texts pass `js_escape`; only numbers reach the generated JavaScript.

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · Docs</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
+<nav class="nav-links" id="navLinks" aria-label="Main">
+<a href="index.html">Home</a>
+<a href="docs.html" aria-current="page" class="active">Docs</a>
+<a href="ai.html">The AI</a>
+<a href="language.html">Language</a>
+<a href="chat.html" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
+</nav>
+<button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
+<button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
+</div></header>
+<div class="wrap">
+<main>
+<section class="hero">
+<p class="kicker">Documentation</p>
+<h1>Everything about anaf.</h1>
+<p class="lede">Build it, run it, train it, generate with it, judge its output &mdash; in plain terms, with real commands.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Getting started</p>
+<h2>Build and run.</h2>
+<p class="lede">One C file, standard library only. Any C compiler works (gcc, clang, tcc). Run scripts from the repository root.</p>
+<pre class="code"><span class="cm"># build</span>
+gcc lang\src\anaf.c -O2 -o anaf.exe        <span class="cm"># Windows</span>
+cc lang/src/anaf.c -O2 -lm -o anaf           <span class="cm"># Linux / macOS</span>
+<span class="cm"># first test: Africa learns XOR</span>
+anaf.exe africa\models\xor\train.anaf
+anaf.exe africa\models\xor\verify.anaf
+</pre>
+</section>
+<section class="sect prose">
+<p class="kicker">This website</p>
+<h2>What each page is.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<tbody>
+<tr><td><a href="index.html">Home</a></td><td>splash, welcome tour, live stats</td></tr>
+<tr><td><a href="ai.html">The AI</a></td><td>what anaf is, how it thinks, what it is not</td></tr>
+<tr><td><a href="language.html">Language</a></td><td>the anaf language reference</td></tr>
+<tr><td><a href="chat.html">Chat</a></td><td>talk to the trained QA brain, live in your browser</td></tr>
+<tr><td><a href="docs.html">Docs</a></td><td>this page</td></tr>
+<tr><td><a href="qa.html">QA (classic)</a></td><td>the original single-file question page</td></tr>
+<tr><td><a href="iris.html">Iris (classic)</a></td><td>numeric flower-classification playground</td></tr>
+</tbody></table></div>
+</section>
+<section class="sect prose">
+<p class="kicker">Language reference</p>
+<h2>Every command, from the engine itself.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Command</th><th>Syntax</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>init</code></td><td><code>init Africa [in -&gt; h1 -&gt; ... -&gt; out] [sigmoid|relu|tanh] [ce]</code></td><td>Allocates a multi-layer network with deterministic random weights (up to 4 hidden layers, 64 neurons each); ce selects the softmax cross-entropy head for character models.</td></tr>
+<tr><td><code>data</code></td><td><code>data &lt;name&gt; = [v1, v2, ...]</code></td><td>Declares a flat tensor in static memory (max 4096 elements).</td></tr>
+<tr><td><code>let</code></td><td><code>let &lt;name&gt; = &lt;number or array&gt;</code></td><td>Exact synonym of data; binds a scalar or tensor to a name.</td></tr>
+<tr><td><code>train</code></td><td><code>train Africa(X, Y) epochs=N lr=F [stateful]</code></td><td>Trains with real backpropagation (MSE loss); stateful treats rows as a sequence through the recurrent state.</td></tr>
+<tr><td><code>predict</code></td><td><code>predict Africa([v1, ...]) -&gt; out [stateful]</code></td><td>Runs a forward pass; stateful uses and advances the recurrent memory.</td></tr>
+<tr><td><code>speak</code></td><td><code>speak &lt;var&gt; [max=N]</code></td><td>Prints a scalar or tensor; max=N caps the output budget.</td></tr>
+<tr><td><code>stream</code></td><td><code>stream Africa &lt;file&gt; [steps=N] [lr=F] [learn]</code></td><td>Streams a file through the recurrent state in O(1) RAM; learn trains next-step prediction.</td></tr>
+<tr><td><code>reset</code></td><td><code>reset Africa</code></td><td>Zeros the recurrent state.</td></tr>
+<tr><td><code>save</code></td><td><code>save Africa &lt;file&gt;</code></td><td>Serializes the brain (versioned ANAF format with magic header and integrity checks).</td></tr>
+<tr><td><code>load</code></td><td><code>load Africa &lt;file&gt;</code></td><td>Loads and validates a brain file: magic, version, dimensions, contiguous ids, finite weights.</td></tr>
+<tr><td><code>load_csv</code></td><td><code>load_csv &lt;X&gt;, &lt;Y&gt; &lt;file&gt; &lt;n&gt;</code></td><td>Loads a numeric CSV: first n columns to X, the rest to Y; header row auto-detected; strict validation.</td></tr>
+<tr><td><code>chat</code></td><td><code>chat Africa</code></td><td>Interactive terminal conversation; the recurrent state carries memory across turns.</td></tr>
+<tr><td><code>load_vocab</code></td><td><code>load_vocab &lt;file&gt;</code></td><td>Loads the word/answer tables used by qa Africa.</td></tr>
+<tr><td><code>qa</code></td><td><code>qa Africa</code></td><td>Interactive word-level question answering with a confidence floor and an honest fallback.</td></tr>
+<tr><td><code>export_web</code></td><td><code>export_web &lt;file&gt; title=... [tagline=...] [theme=...] [layout=...]</code></td><td>Bakes the trained brain into one static HTML page: card or chat playground, themes, labels.</td></tr>
+<tr><td><code>export_site</code></td><td><code>export_site &lt;dir&gt; title=... [tagline=...] [link=...] [link_text=...]</code></td><td>Generates a full multi-page static website: splash, onboarding, AI and language info pages, and a live chat page.</td></tr>
+<tr><td><code>train_chars</code></td><td><code>train_chars &lt;corpus&gt; epochs=N lr=F</code></td><td>Character-level next-char training over a text corpus (fixed 64-char alphabet, CE head, linear lr decay; max 32768 chars).</td></tr>
+<tr><td><code>generate</code></td><td><code>generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Seeded autoregressive sampling over the fixed alphabet; deterministic per seed.</td></tr>
+<tr><td><code>score_chars</code></td><td><code>score_chars &lt;file&gt;</code></td><td>Honest evaluation: top-1 next-char accuracy, mean cross-entropy and perplexity on a held-out file.</td></tr>
+<tr><td><code>judge</code></td><td><code>judge &lt;file&gt;</code></td><td>Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything.</td></tr>
+<tr><td><code>draft</code></td><td><code>draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts.</td></tr>
+</tbody></table></div>
+</section>
+<section class="sect prose">
+<p class="kicker">Generative AI</p>
+<h2>Train it, sample from it, judge it.</h2>
+<pre class="code"><span class="cm">// the character model, end to end</span>
+init Africa [64 -&gt; 48 -&gt; 64] ce
+train_chars "africa/datasets/anaf_corpus.txt" epochs=500 lr=0.05
+score_chars "africa/models/xor/train.anaf"   <span class="cm">// held-out metrics</span>
+generate Africa length=240 temperature=0.8 top_k=6 seed=42
+draft Africa lines=6 best_of=4 seed=3        <span class="cm">// validity-gated</span>
+</pre>
+<p class="lede"><code>score_chars</code> reports top-1 next-character accuracy, cross-entropy and perplexity on text the model never saw. <code>draft</code> samples candidate programs and runs every line through the static <code>judge</code> &mdash; nothing is shown without its verdict. The full generation model: <code>africa/models/gen/gen.anaf</code>.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Model zoo</p>
+<h2>Eight trained models, all reproducible.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Model</th><th>What it proves</th></tr></thead>
+<tbody>
+<tr><td><code>xor</code></td><td>backpropagation works: the classic non-linear gate, loss to ~0.0002</td></tr>
+<tr><td><code>iris</code></td><td>real-data classification from CSV: 3 flower species at ~99.9% confidence</td></tr>
+          <tr><td><code>iris_relu</code></td><td>deep networks: two hidden ReLU layers, 100% confidence</td></tr>
+<tr><td><code>stream</code></td><td>scale-free memory: 1M+ streaming steps in constant RAM</td></tr>
+<tr><td><code>chat</code></td><td>recurrent conversation memory across turns</td></tr>
+<tr><td><code>weather</code></td><td>real African data: next-day Monrovia temperature, beats baseline 4.5&times;</td></tr>
+<tr><td><code>qa</code></td><td>word-level Q&amp;A with an honest confidence floor (10/10 held-out)</td></tr>
+<tr><td><code>gen</code></td><td>character-level generation + judge-gated drafting (this website's brain family)</td></tr>
+</tbody></table></div>
+</section>
+<section class="sect prose">
+<p class="kicker">Data and tooling</p>
+<h2>Where the bytes come from.</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Source</th><th>License</th><th>Tool</th></tr></thead>
+<tbody>
+<tr><td>Open-Meteo archive (Monrovia 2024)</td><td>CC-BY 4.0</td><td><code>tools/fetch_data.ps1</code></td></tr>
+<tr><td>World Bank Open Data (Liberia)</td><td>CC-BY 4.0</td><td><code>tools/fetch_data.ps1</code></td></tr>
+<tr><td>Fisher Iris</td><td>Public domain</td><td>committed</td></tr>
+<tr><td>QA knowledge base + corpus</td><td>GPLv3 (self-made)</td><td><code>build_qa_dataset.ps1</code> / <code>build_corpus.ps1</code></td></tr>
+</tbody></table></div>
+<p class="lede">Every dataset is listed with URL, retrieval date and license in <code>africa/datasets/SOURCES.md</code>. Held-out QA evaluation: <code>tools/test_qa.ps1</code>.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">FAQ</p>
+<h2>Straight answers.</h2>
+<div class="grid-3">
+<div class="card"><h3>Can anaf write code?</h3><p>It drafts character streams shaped like <code>.anaf</code> and the judge scores every line. Today that is honest learning-curve output, not finished programs &mdash; the site says so plainly.</p></div>
+<div class="card"><h3>Is it private?</h3><p>Completely. Static pages, client-side inference, no server, no accounts, no analytics. Your questions never leave your device.</p></div>
+<div class="card"><h3>Can I use it?</h3><p>Yes &mdash; GPLv3. Use it, study it, modify it, share it. See the <a href="license.html">license page</a> and the repository.</p></div>
+</div>
+</section>
+<p class="page-note">Generated by anaf <code>export_site</code> &middot; content mirrors the engine's own registry and constants.</p>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

@@ -2,20 +2,27 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Africa · The AI</title>
-<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>anaf · The AI</title>
+<meta name="description" content="anaf -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
 <link rel="stylesheet" href="site.css">
 <script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 <header class="nav"><div class="nav-in">
-<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">anaf</span></a>
 <nav class="nav-links" id="navLinks" aria-label="Main">
 <a href="index.html">Home</a>
+<a href="docs.html">Docs</a>
 <a href="ai.html" aria-current="page" class="active">The AI</a>
-<a href="language.html">The Language</a>
-<a href="chat.html" class="nav-cta">Talk to Africa</a>
+<a href="language.html">Language</a>
+<a href="chat.html" class="nav-cta">Talk to anaf</a>
+<div class="nav-legal">
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="license.html">License</a>
+<a href="credits.html">Credits</a>
+</div>
 </nav>
 <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
 <button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
@@ -24,8 +31,8 @@
 <main>
 <section class="hero">
 <p class="kicker">The AI</p>
-<h1>Africa</h1>
-<p class="lede">A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks.</p>
+<h1>anaf</h1>
+<p class="lede">A tiny neural network built from scratch. anaf answers questions in words, entirely in your browser -- no cloud, no login, no frameworks.</p>
 </section>
 <section class="sect">
 <p class="kicker">No marketing numbers</p>
@@ -53,16 +60,59 @@
 </section>
 <section class="sect">
 <p class="kicker">Capabilities</p>
-<h2>What Africa can do.</h2>
+<h2>What anaf can do.</h2>
 <div class="grid-3">
-<div class="card"><span class="chip-tone t-ok">Words</span><h3>Question answering</h3><p>Answers from its trained knowledge base with a confidence bar on every reply and an honest refusal below the 30% floor.</p></div>
+<div class="card"><span class="chip-tone t-ok">Words</span><h3>Question answering</h3><p>Clean answers from its trained knowledge base &mdash; and an honest refusal below the 30% confidence floor instead of a guess.</p></div>
 <div class="card"><span class="chip-tone t-info">Numbers</span><h3>Memory chat &amp; classification</h3><p>A recurrent state carries conversation memory across turns, and the same engine classifies real datasets like Iris flowers.</p></div>
 <div class="card"><span class="chip-tone t-brand">Scale-free</span><h3>Streaming</h3><p>Streams files of any length through a fixed-size recurrent state in constant RAM &mdash; a million steps in seconds on a phone.</p></div>
 </div>
 </section>
+<section class="sect prose">
+<p class="kicker">Under the hood</p>
+<h2>How it thinks.</h2>
+<div class="grid-3">
+<div class="card"><span class="chip-tone t-brand">Alphabet</span><h3>64 characters</h3><p>A fixed alphabet &mdash; space, newline, a&ndash;z, 0&ndash;9, the keyword letters A and F, and 24 punctuation marks. The same ids on every computer, forever: brains need no vocabulary file and never go undecodable.</p></div>
+<div class="card"><span class="chip-tone t-info">Learning</span><h3>Next-character training</h3><p>The network reads its corpus one character at a time through a recurrent state and learns to predict the next character &mdash; softmax cross-entropy, the same family of loss real language models use, at kilobyte scale.</p></div>
+<div class="card"><span class="chip-tone t-ok">Writing</span><h3>Seeded sampling</h3><p>Generation walks the distribution one character at a time with dials you control: temperature (sharpness), top-k (candidate cutoff), repeat penalty (anti-stuck) and a seed that makes every run byte-reproducible.</p></div>
+</div>
+</section>
+<section class="sect prose">
+<p class="kicker">Its homework</p>
+<h2>What it studied.</h2>
+<p class="lede">Every model on this site learned from data with a provenance list. The generative model's corpus is the repository's own source: every <code>.anaf</code> script in the project, concatenated in deterministic order (~18 KB, built by <code>tools/build_corpus.ps1</code>, committed so every machine trains on identical bytes). The chat brain learned a curated Liberia &amp; Africa knowledge base (62 words, 14 answers, 49 training rows) with a 10-question held-out evaluation. The weather model learned 2024 daily records for Monrovia from the Open-Meteo archive (CC-BY 4.0). Full credits and licenses live on the <a href="credits.html">credits page</a>.</p>
+</section>
+<section class="sect prose">
+<p class="kicker">Run it at home</p>
+<h2>Try it yourself.</h2>
+<p class="lede">The whole engine is one C file. Build it with any standard compiler and run the scripts from the repository root &mdash; no internet required at any point.</p>
+<pre class="code"><span class="cm"># build (Windows)</span>
+gcc lang\src\anaf.c -O2 -o anaf.exe
+<span class="cm"># build (Linux / macOS)</span>
+cc lang/src/anaf.c -O2 -lm -o anaf
+<span class="cm"># the generative model: trains, scores, generates, drafts</span>
+anaf.exe africa\models\gen\gen.anaf
+<span class="cm"># audit any script's syntax without running it</span>
+printf 'judge "web/site.anaf"\n' > j.anaf &amp;&amp; anaf.exe j.anaf
+</pre>
+</section>
+<section class="sect prose">
+<p class="kicker">Receipts</p>
+<h2>The report card.</h2>
+<p class="lede">Every number below comes from the committed corpus (24 files, 17,876 characters) with the committed model config &mdash; re-run <code>africa/models/gen/gen.anaf</code> and <code>tools/test_qa.ps1</code> to reproduce it.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Measurement</th><th>Result</th><th>Baseline</th></tr></thead>
+<tbody>
+<tr><td>Top-1 next-character accuracy (held-out)</td><td><strong>58.20%</strong></td><td>1.56% (uniform)</td></tr>
+<tr><td>Perplexity (held-out)</td><td><strong>5.0</strong></td><td>64 (uniform)</td></tr>
+<tr><td>Mean cross-entropy (held-out)</td><td><strong>1.6118 nats</strong></td><td>&mdash;</td></tr>
+<tr><td>QA held-out questions</td><td><strong>10/10</strong></td><td>incl. the honest-refusal case</td></tr>
+<tr><td>Static judge on repo scripts</td><td><strong>14/14 files, 100%</strong></td><td>syntax-error fixtures still caught</td></tr>
+<tr><td>Determinism</td><td><strong>byte-identical reruns</strong></td><td>train + generate + draft</td></tr>
+</tbody></table></div>
+</section>
 <section class="sect">
 <div class="honesty">
-<h2>What Africa is not.</h2>
+<h2>What anaf is not.</h2>
 <ul>
 <li><strong>Not a large language model.</strong> It is a small, transparent neural network &mdash; kilobytes, not gigabytes.</li>
 <li><strong>Not connected.</strong> It has no internet access; it answers only from the knowledge base it was trained on.</li>
@@ -72,7 +122,7 @@
 </div>
 </section>
 <div class="cta-row">
-<a class="btn btn-primary" href="chat.html">Talk to Africa</a>
+<a class="btn btn-primary" href="chat.html">Talk to anaf</a>
 <a class="btn btn-ghost" href="language.html">Read the language</a>
 </div>
 </main>
