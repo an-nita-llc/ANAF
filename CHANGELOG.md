@@ -23,6 +23,7 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 
 - **The AI spreads wide** (owner request): chat shell 1000px → the full 1280px wrap, chat height cap 720 → 780px, prose columns 920 → 1080px.
 - Version banner 0.10.2.
+- **CI stale-grep fix**: the landing-page step still asserted `"Africa AI Engine"` after the v0.10.1 rebrand renamed the title to `"anaf AI Engine"` — caught by the first dispatched run (16s failure, log-cited), fixed and re-verified. All remaining "Africa" references in CI are legitimate: language syntax (`init Africa`, `load Africa`), the engine's `[Africa]` console output grep, and step labels.
 - **CI trigger investigation (evidence)**: all eight historical CI runs were `workflow_dispatch` — no push had ever created a run, while the committed workflow file demonstrably contained `push:` triggers (verified via raw.githubusercontent.com). Local git was authenticating through Git Credential Manager; `gh auth setup-git` now routes github.com git auth through the gh CLI credential (token scopes confirmed: repo + workflow). The next push is the definitive test of push-triggered CI.
 
 ### Verified

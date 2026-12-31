@@ -55,7 +55,7 @@ jobs:
           grep -q "function forward" docs/index.html
           grep -q "function forwardChat" docs/index.html
           grep -q "const HH" docs/index.html
-          grep -q "Africa AI Engine" docs/index.html
+          grep -q "anaf AI Engine" docs/index.html
           grep -q "function toggleTheme" docs/index.html
 
       - name: Iris demo page exports (v0.5)
