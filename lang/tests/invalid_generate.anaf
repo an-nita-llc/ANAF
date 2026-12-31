@@ -1,0 +1,9 @@
+// ============================================================
+//  invalid_generate.anaf -- must fail (exit 1)
+//
+//  generate on a model that is not the 64-character alphabet
+//  net: sampling is only defined over the fixed character
+//  table, so the command fails closed with a clear error.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+generate Africa length=10

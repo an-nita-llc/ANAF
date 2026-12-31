@@ -1,0 +1,13 @@
+// ============================================================
+//  invalid_site_export.anaf -- must fail (exit 1)
+//
+//  export_site without a loaded vocabulary: the chat page
+//  bakes the word model, so the command fails closed with a
+//  clear error instead of exporting a broken site. No files
+//  are written before the preconditions pass.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+data inputs = [0.0, 0.0]
+data targets = [0.0]
+train Africa(inputs, targets) epochs=1 lr=0.1
+export_site "docs" title="Must Fail"

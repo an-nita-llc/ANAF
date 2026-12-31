@@ -1,0 +1,35 @@
+// ============================================================
+//  gen.anaf -- Africa's generative model (v0.10)
+//
+//  Trains a character-level next-char predictor (softmax CE
+//  head) on the .anaf corpus -- the language's own source --
+//  scores it on held-out text, writes its first free-form
+//  samples, then DRAFTS candidate programs through the
+//  validity gate: K candidates are sampled, every line is
+//  statically judged, and the best one is printed with
+//  per-line verdicts.
+//
+//  Run from the repository root:
+//      anaf.exe africa\models\gen\gen.anaf
+//      ./anaf africa/models/gen/gen.anaf
+//
+//  Honest limits: the alphabet is 64 characters (case-folded
+//  except the keyword letters A and F); the model learns the
+//  shape of the language, and `draft` measures how much of it
+//  parses as real .anaf syntax. Validity-gated, not guaranteed
+//  runnable -- the judge tells you the truth either way.
+// ============================================================
+
+init Africa [64 -> 48 -> 64] ce
+
+train_chars "africa/datasets/anaf_corpus.txt" epochs=500 lr=0.05
+
+score_chars "africa/models/xor/train.anaf"
+
+generate Africa length=240 temperature=0.8 top_k=6 seed=42
+
+draft Africa lines=6 best_of=4 temperature=0.9 seed=3
+
+draft Africa lines=6 best_of=4 temperature=0.9 seed=3 prompt="init Africa [64 -> 48 -> 64] ce"
+
+save Africa "africa_gen.bin"

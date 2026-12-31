@@ -1,6 +1,6 @@
 # annita_africa Language Specification
 
-**Version:** 0.5 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
+**Version:** 0.10 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
 
 ## 1. Design Principles
 
@@ -22,12 +22,13 @@
 
 ## 3. Commands
 
-### 3.1 `init Africa [d0 -> d1 -> ... -> dK] [sigmoid | relu | tanh]`
+### 3.1 `init Africa [d0 -> d1 -> ... -> dK] [sigmoid | relu | tanh] [ce]`
 
 Resets and allocates Africa's network. The topology lists layer sizes: `d0` inputs, `d1 .. d(K-1)` hidden layers, `dK` outputs.
 
 - 2 to 6 dimensions (i.e. up to **4 hidden layers**); each dimension 1..64 neurons.
-- The optional activation keyword applies to **hidden layers**; the output layer is always sigmoid (predictions live in `(0, 1)`). Default: `sigmoid`.
+- The optional activation keyword applies to **hidden layers**; the output layer is sigmoid by default (predictions live in `(0, 1)`). Default: `sigmoid`.
+- The optional **`ce`** keyword (v0.10) selects the **softmax cross-entropy head**: the output layer becomes a probability distribution (softmax) and training uses cross-entropy instead of MSE — required for the character-model commands (`train_chars`/`generate`/`score_chars`/`draft`). Keywords may appear in any order, at most one activation and one `ce`; duplicates are rejected.
 - Weights are deterministic: seed 42, uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu); recurrent weights at half that scale; biases start at zero.
 - The network always carries a recurrent (Elman) state vector of `d1` doubles, ready for `stateful` commands.
 - Re-initializing discards any previously trained weights and state.
@@ -155,6 +156,62 @@ Interactive **word-level question answering** (v0.6):
 
 Requirements: a trained (or loaded) brain whose input dimension equals the vocabulary size and whose output dimension equals the answer count. Tooling: `tools/build_qa_dataset.ps1` generates the vocab + training CSV from a knowledge base; `tools/test_qa.ps1` runs the held-out evaluation.
 
+### 3.15 `export_site "<dir>" title="..." [options...]`
+
+Generates a complete **multi-page static website** into an existing folder `<dir>` (v0.8). The engine never creates directories or spawns processes — the folder must already exist:
+
+| File | Contents |
+| :--- | :--- |
+| `index.html` | Splash/loading screen, a 5-slide onboarding deck (remembered via `localStorage`, skip/back/next/swipe/keyboard), and a landing page with the engine's live stats |
+| `ai.html` | The AI page: real topology, activation, parameter count, final loss, vocabulary size, answer count and brain file size — all read from the engine at export time, plus a "what Africa is not" honesty box |
+| `language.html` | Rendered from the engine's own command registry (`COMMAND_TABLE`) and the real compile-time constants — the page cannot drift from the code |
+| `chat.html` | AnnitaPlug-style live chat: the trained word model (weights + vocabulary + answers) baked into a data block; the same QA semantics as `qa Africa` (0.30 floor, last-answer fallback, unknown-word hint) with confidence bars and suggested questions |
+| `site.css` | Shared design system: light/dark themes, responsive layout, reduced-motion support |
+| `site.js` | Shared runtime: theme toggle, mobile nav, splash dismissal, onboarding controller, chat engine |
+
+- **Options:** `title` (required), `tagline`, `link`, `link_text`. All values are length-checked (`copy_field`) and HTML-escaped; answer texts pass `js_escape`; only numbers reach the generated JavaScript.
+- **Preconditions (fail closed):** a trained/loaded brain **and** a loaded vocabulary (`load_vocab`); the vocabulary must match the network dimensions exactly (same contract as `qa Africa`). Nothing is written before the checks pass.
+- **Deterministic:** the same script and data produce a byte-identical site.
+
+### 3.16 `train_chars "<corpus>" epochs=N lr=F`
+
+Character-level **next-character training** (v0.9, CE head from v0.10) — Africa's generative step. The corpus is encoded into a static id arena (max 32,768 characters; fail-closed) and the recurrent network is trained with the same truncated-BPTT `train_step` used by `stateful` training: at every position the net predicts the next character as a 64-way one-hot target under **softmax cross-entropy** (loss in nats). State resets at the start of every epoch.
+
+- **Alphabet:** the compile-time constant `GEN_CHARS` — 64 characters (space, newline, `a`–`z`, `0`–`9`, the keyword letters `A` and `F`, and 24 code punctuation marks). Ids 0..63 are identical on every platform and for every corpus, so char-trained brains need no vocabulary file and generation is always decodable. Including `A`/`F` lets generated text spell `Africa`, so drafts can be runnable, not just code-shaped. Other uppercase folds to lowercase, tabs fold to space, and any character outside the table folds to space — honest, documented limits of the 64-neuron budget.
+- **Model:** must be `init Africa [64 -> H -> 64] ce` (the fixed alphabet on both ends, at least one hidden layer for context, **softmax CE head**); anything else fails closed with the fix in the error message.
+- **Learning-rate decay:** `lr` decays linearly to 10% of its starting value over the run (deterministic schedule).
+- **Options are strict** (v0.7.1 standard): `epochs` a positive integer (≤ 1,000,000), `lr` a positive float, trailing garbage rejected.
+
+### 3.17 `generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]`
+
+Seeded **autoregressive sampling** (v0.9; direct softmax from v0.10):
+
+1. The CE head's softmax scores are converted to log-probabilities and rescaled by temperature (`log(p)/T`; default T = 1.0, lower = sharper).
+2. The character just emitted is penalized (`repeat_penalty`, default 1.5) so small models do not collapse into "the the the" loops; 0 disables.
+3. Optional `top_k` keeps only the K highest log-probs (default 0 = off).
+4. Softmax + the engine's xorshift32 PRNG picks the next character; the chosen character is fed back.
+
+- `length` 1..4096 (default 128); `seed` default 42; `prompt` (optional, ≤ 255 chars, quoted) warms the state before sampling — note `//` inside a prompt is a comment (line-level comment stripping applies).
+- **Deterministic:** the same script, seed and brain produce byte-identical output (IEEE-754 libm ULP drift on `log`/`exp` aside).
+- Same model preconditions as `train_chars` (64/64 alphabet + hidden layer); unknown options and out-of-range values fail closed.
+
+### 3.18 `score_chars "<file>"`
+
+Honest evaluation (v0.9; CE metrics from v0.10): scores the file as one sequence from a cold state and reports **top-1 next-character accuracy** (uniform baseline = 1.56%), **mean cross-entropy** (nats) and **perplexity** (`exp(mean CE)`; uniform = 64) over every position. Same model preconditions as `train_chars`.
+
+### 3.19 `judge "<file>"`
+
+**Static syntax audit** (v0.10): parses every line of a `.anaf` file as grammar — command names, argument shapes, strict numbers, quote balance — and reports each invalid line plus the valid rate. It **never executes anything** and enforces the documented grammar (SPEC), intentionally stricter than the engine's most lenient parses: for gating generated drafts, "will this run?" must be answered safely. Option *semantics* (valid theme names, per-command key sets, preconditions like a loaded vocabulary) are the commands' job; `judge` checks syntax shape. Exit code is 0 for a successful audit (the report carries the verdict); an unopenable file fails closed.
+
+### 3.20 `draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]`
+
+**Validity-gated generation** (v0.10): samples K candidate programs (each up to N lines, stopping at line boundaries), runs every line through the static judge, and prints the best candidate with per-line `ok`/`BAD` verdicts.
+
+- Ranking: a candidate **with code lines always outranks** a comment-only one (comment spam cannot win the gate); among code candidates, the non-comment valid rate decides.
+- Honest reporting: the summary separates total valid lines from **non-comment** valid lines, and an all-comment best candidate says so plainly.
+- Candidate *k* uses `seed + k*7919` — the whole draft is deterministic per seed. `prompt` warms the state before sampling (same rules as `generate`).
+- `lines` 1..64 (default 8), `best_of` 1..8 (default 4); same model preconditions as `train_chars`.
+
 ## 4. Static Memory Limits
 
 | Constant    | Value   | Meaning                              |
@@ -170,8 +227,11 @@ Requirements: a trained (or loaded) brain whose input dimension equals the vocab
 | `MAX_ANSWER_LEN` | 160 | Q&A answer text buffer            |
 | `MAX_ANSWERS` | 16    | Q&A answers                          |
 | `MAX_STREAM`| 100,000,000 | hard cap on streamed steps       |
+| `GEN_CHARS` | 64    | fixed character alphabet (compile-time constant) |
+| `MAX_GEN_CHARS` | 32,768 | corpus characters (static id arena) |
+| `MAX_GEN_OUT` | 4,096 | generation output budget (characters) |
 
-The interpreter's total memory is fixed at compile time (~2.2 MB of static data, dominated by the 64-variable arena; untouched pages cost no physical RAM). No allocator is ever invoked at runtime.
+The interpreter's total memory is fixed at compile time (~2.35 MB of static data, dominated by the 64-variable arena plus the 128 KB character id arena; untouched pages cost no physical RAM). No allocator is ever invoked at runtime.
 
 ## 5. Error Handling
 
@@ -194,6 +254,12 @@ All errors go to stderr as `[anaf Error][Line N] <message>` (N = 1-based source 
 - `chat`: brain not initialized, or no hidden layer for recurrent memory
 - `load_vocab`: unopenable file, unknown section, invalid or non-contiguous ids, non-letter words, word/answer too long or too numerous, empty vocabulary
 - `qa`: brain not trained, vocabulary not loaded, or vocabulary size mismatched against the network dimensions
+- `export_site`: missing or unknown options, unquoted values, missing `title`, empty or over-long directory path, non-existent output folder, untrained brain, vocabulary not loaded, or vocabulary/network dimension mismatch
+- `train_chars`: missing or unclosed quotes, invalid/out-of-range `epochs` or `lr`, garbage between options or trailing garbage, model not the 64-character alphabet with a hidden layer **and a CE head**, unopenable/empty/oversized corpus
+- `generate`: unknown options, non-quoted or non-numeric values, out-of-range `length`/`temperature`/`top_k`/`repeat_penalty`/`seed`, trailing garbage in an option value, quoted value on a non-prompt option, or model preconditions unmet
+- `score_chars`: missing or unclosed quotes, unopenable/empty/oversized file, or model preconditions unmet
+- `judge`: missing or unclosed quotes, unopenable file, empty file
+- `draft`: unknown options, unquoted/non-numeric values, out-of-range `lines`/`best_of`/`temperature`/`top_k`/`repeat_penalty`/`seed`, trailing garbage, quoted value on a non-prompt option, or model preconditions unmet
 
 ## 6. Security Invariants
 
@@ -206,20 +272,20 @@ These invariants are the language's security model. Contributions that break the
 5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` / `stream` / `load_csv` targets.
 6. **Deterministic.** The engine seeds its own xorshift32 PRNG (never libc `rand()`): the same script produces the same weights, losses, and predictions on every platform (IEEE-754 libm ULP drift aside).
 
-## 7. Brain File Format (v3)
+## 7. Brain File Format (v4)
 
 `save` writes the `AfricaBrain` struct verbatim (~195 KB, fixed arena dump):
 
 ```text
-[magic:u32 "ANAF"][version:i32 = 3][initialized:i32][activation:i32]
+[magic:u32 "ANAF"][version:i32 = 4][initialized:i32][activation:i32][ce_head:i32]
 [n_dims:i32][dims:6 x i32]
 [w:5 x 64 x 64 doubles][b:5 x 64 doubles]
 [w_hh:64 x 64 doubles][state:64 doubles]
 ```
 
-- `load` verifies magic, version, `initialized`, dimension ranges (1..64), and activation range before trusting the file.
+- `load` verifies magic, version, `initialized`, dimension ranges (1..64), activation range, and `ce_head ∈ {0, 1}` before trusting the file; every persisted double in the used regions is sanity-checked (finite, bounded) — corruption never reaches training or inference.
 - **Portability caveat:** a raw struct dump only round-trips on the same compiler, architecture, and endianness. A portable, byte-oriented format is a roadmap item.
-- **Migration:** v0.1/v0.2 brain files are incompatible by design (the format is now versioned). Retraining and re-saving is the supported path; the loader reports the size mismatch explicitly.
+- **Migration:** the format is versioned; v3 brains (pre-`ce_head`) are rejected by the version check with a "retrain and re-save" message — the supported path, same as the v0.1/v0.2 transition. Size mismatches are reported explicitly.
 
 ## 8. Grammar (Informal BNF)
 
@@ -228,8 +294,10 @@ program     ::= { statement }
 statement   ::= init_stmt | data_stmt | let_stmt | train_stmt
               | predict_stmt | speak_stmt | save_stmt | load_stmt
               | load_csv_stmt | stream_stmt | reset_stmt | export_stmt
-              | chat_stmt | load_vocab_stmt | qa_stmt
-init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" [ "sigmoid" | "relu" | "tanh" ]
+              | chat_stmt | load_vocab_stmt | qa_stmt | site_stmt
+              | train_chars_stmt | generate_stmt | score_chars_stmt
+              | judge_stmt | draft_stmt
+init_stmt   ::= "init" "Africa" "[" num { "->" num } "]" { "sigmoid" | "relu" | "tanh" | "ce" }
 data_stmt   ::= "data" IDENT "=" tensor
 let_stmt    ::= "let" IDENT "=" (tensor | num)
 train_stmt  ::= "train" "Africa" "(" IDENT "," IDENT ")"
@@ -249,6 +317,17 @@ export_stmt ::= "export_web" STRING "title=" STRING [ "tagline=" STRING ]
 chat_stmt   ::= "chat" "Africa"
 load_vocab_stmt ::= "load_vocab" STRING
 qa_stmt     ::= "qa" "Africa"
+site_stmt   ::= "export_site" STRING "title=" STRING [ "tagline=" STRING ]
+                [ "link=" STRING ] [ "link_text=" STRING ]
+train_chars_stmt ::= "train_chars" STRING "epochs=" num "lr=" num
+generate_stmt ::= "generate" "Africa" [ "length=" num ] [ "temperature=" num ]
+                  [ "top_k=" num ] [ "repeat_penalty=" num ] [ "seed=" num ]
+                  [ "prompt=" STRING ]
+score_chars_stmt ::= "score_chars" STRING
+judge_stmt    ::= "judge" STRING
+draft_stmt    ::= "draft" "Africa" [ "lines=" num ] [ "best_of=" num ]
+                  [ "temperature=" num ] [ "top_k=" num ] [ "repeat_penalty=" num ]
+                  [ "seed=" num ] [ "prompt=" STRING ]
 tensor      ::= "[" [ num { "," num } ] "]"
 ```
 

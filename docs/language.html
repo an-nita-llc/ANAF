@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Africa · The Language</title>
+<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<nav class="nav-links" id="navLinks" aria-label="Main">
+<a href="index.html">Home</a>
+<a href="ai.html">The AI</a>
+<a href="language.html" aria-current="page" class="active">The Language</a>
+<a href="chat.html" class="nav-cta">Talk to Africa</a>
+</nav>
+<button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
+<button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
+</div></header>
+<div class="wrap">
+<main>
+<section class="hero">
+<p class="kicker">The language</p>
+<h1>annita_africa</h1>
+<p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
+<p><span class="chip-tone t-brand">version 0.10</span></p>
+</section>
+<section class="sect">
+<p class="kicker">Design principles</p>
+<h2>Strict by construction.</h2>
+<div class="grid-3">
+<div class="card"><h3>One command per line</h3><p>No blocks, no semicolons, no nesting. A statement never spans multiple lines.</p></div>
+<div class="card"><h3>Two value kinds</h3><p>Numbers and flat tensors. No strings, no objects, no pointers in user scripts.</p></div>
+<div class="card"><h3>Static arena memory</h3><p>Every limit is fixed at compile time. Nothing is allocated or freed at runtime.</p></div>
+<div class="card"><h3>Fail fast</h3><p>The first error prints its line number to stderr and exits with code 1. The interpreter never continues.</p></div>
+<div class="card"><h3>Standard C only</h3><p>stdio, stdlib, string, math, ctype &mdash; nothing else. Compiles with gcc, clang and tcc.</p></div>
+<div class="card"><h3>Deterministic</h3><p>A fixed seed means the same script produces identical results on every run.</p></div>
+</div>
+</section>
+<section class="sect">
+<p class="kicker">Reference</p>
+<h2>Every command the engine knows.</h2>
+<p class="lede">This table is generated from the engine's own command registry at export time. It cannot drift from the code.</p>
+<table class="tbl">
+<thead><tr><th>Command</th><th>Syntax</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>init</code></td><td><code>init Africa [in -&gt; h1 -&gt; ... -&gt; out] [sigmoid|relu|tanh] [ce]</code></td><td>Allocates a multi-layer network with deterministic random weights (up to 4 hidden layers, 64 neurons each); ce selects the softmax cross-entropy head for character models.</td></tr>
+<tr><td><code>data</code></td><td><code>data &lt;name&gt; = [v1, v2, ...]</code></td><td>Declares a flat tensor in static memory (max 4096 elements).</td></tr>
+<tr><td><code>let</code></td><td><code>let &lt;name&gt; = &lt;number or array&gt;</code></td><td>Exact synonym of data; binds a scalar or tensor to a name.</td></tr>
+<tr><td><code>train</code></td><td><code>train Africa(X, Y) epochs=N lr=F [stateful]</code></td><td>Trains with real backpropagation (MSE loss); stateful treats rows as a sequence through the recurrent state.</td></tr>
+<tr><td><code>predict</code></td><td><code>predict Africa([v1, ...]) -&gt; out [stateful]</code></td><td>Runs a forward pass; stateful uses and advances the recurrent memory.</td></tr>
+<tr><td><code>speak</code></td><td><code>speak &lt;var&gt; [max=N]</code></td><td>Prints a scalar or tensor; max=N caps the output budget.</td></tr>
+<tr><td><code>stream</code></td><td><code>stream Africa &lt;file&gt; [steps=N] [lr=F] [learn]</code></td><td>Streams a file through the recurrent state in O(1) RAM; learn trains next-step prediction.</td></tr>
+<tr><td><code>reset</code></td><td><code>reset Africa</code></td><td>Zeros the recurrent state.</td></tr>
+<tr><td><code>save</code></td><td><code>save Africa &lt;file&gt;</code></td><td>Serializes the brain (versioned ANAF format with magic header and integrity checks).</td></tr>
+<tr><td><code>load</code></td><td><code>load Africa &lt;file&gt;</code></td><td>Loads and validates a brain file: magic, version, dimensions, contiguous ids, finite weights.</td></tr>
+<tr><td><code>load_csv</code></td><td><code>load_csv &lt;X&gt;, &lt;Y&gt; &lt;file&gt; &lt;n&gt;</code></td><td>Loads a numeric CSV: first n columns to X, the rest to Y; header row auto-detected; strict validation.</td></tr>
+<tr><td><code>chat</code></td><td><code>chat Africa</code></td><td>Interactive terminal conversation; the recurrent state carries memory across turns.</td></tr>
+<tr><td><code>load_vocab</code></td><td><code>load_vocab &lt;file&gt;</code></td><td>Loads the word/answer tables used by qa Africa.</td></tr>
+<tr><td><code>qa</code></td><td><code>qa Africa</code></td><td>Interactive word-level question answering with a confidence floor and an honest fallback.</td></tr>
+<tr><td><code>export_web</code></td><td><code>export_web &lt;file&gt; title=... [tagline=...] [theme=...] [layout=...]</code></td><td>Bakes the trained brain into one static HTML page: card or chat playground, themes, labels.</td></tr>
+<tr><td><code>export_site</code></td><td><code>export_site &lt;dir&gt; title=... [tagline=...] [link=...] [link_text=...]</code></td><td>Generates a full multi-page static website: splash, onboarding, AI and language info pages, and a live chat page.</td></tr>
+<tr><td><code>train_chars</code></td><td><code>train_chars &lt;corpus&gt; epochs=N lr=F</code></td><td>Character-level next-char training over a text corpus (fixed 64-char alphabet, CE head, linear lr decay; max 32768 chars).</td></tr>
+<tr><td><code>generate</code></td><td><code>generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Seeded autoregressive sampling over the fixed alphabet; deterministic per seed.</td></tr>
+<tr><td><code>score_chars</code></td><td><code>score_chars &lt;file&gt;</code></td><td>Honest evaluation: top-1 next-char accuracy, mean cross-entropy and perplexity on a held-out file.</td></tr>
+<tr><td><code>judge</code></td><td><code>judge &lt;file&gt;</code></td><td>Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything.</td></tr>
+<tr><td><code>draft</code></td><td><code>draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts.</td></tr>
+</tbody>
+</table>
+</section>
+<section class="sect">
+<p class="kicker">Compile-time facts</p>
+<h2>Static memory limits.</h2>
+<p class="lede">Rendered from the engine's actual constants. These are not suggestions &mdash; exceeding one is a clean error, never corruption.</p>
+<table class="tbl">
+<thead><tr><th>Constant</th><th>Value</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>MAX_VARS</code></td><td>64</td><td>named variables</td></tr>
+<tr><td><code>MAX_NAME</code></td><td>64</td><td>name buffer (chars + NUL)</td></tr>
+<tr><td><code>MAX_TENSOR</code></td><td>4096</td><td>elements per tensor</td></tr>
+<tr><td><code>MAX_DIM</code></td><td>64</td><td>max neurons in any one layer</td></tr>
+<tr><td><code>MAX_TRANS</code></td><td>5</td><td>weight matrices (up to 4 hidden layers)</td></tr>
+<tr><td><code>MAX_LINE</code></td><td>512</td><td>source line buffer</td></tr>
+<tr><td><code>MAX_CSV_COLS</code></td><td>96</td><td>columns per CSV row</td></tr>
+<tr><td><code>MAX_WORD_LEN</code></td><td>24</td><td>vocabulary word length</td></tr>
+<tr><td><code>MAX_ANSWER_LEN</code></td><td>160</td><td>Q&amp;A answer text length</td></tr>
+<tr><td><code>MAX_ANSWERS</code></td><td>16</td><td>Q&amp;A answers (output layer)</td></tr>
+<tr><td><code>MAX_STREAM</code></td><td>100000000</td><td>hard cap on streamed steps</td></tr>
+</tbody>
+</table>
+</section>
+<section class="sect">
+<p class="kicker">Security model</p>
+<h2>Invariants that cannot be broken quietly.</h2>
+<div class="card"><ul class="ob-points" style="margin:0">
+<li><strong>No dynamic allocation.</strong> All memory is pre-allocated; no allocator is invoked at runtime.</li>
+<li><strong>Bounds-checked writes.</strong> Every tensor element, name copy and network index is range-checked against the constants above.</li>
+<li><strong>Strict number parsing.</strong> Tokens must be fully consumed by the parser; partial matches are rejected.</li>
+<li><strong>Untrusted files are validated.</strong> Brain files are checked for magic, version, dimensions, contiguous ids and finite weights; CSV fields are strictly validated.</li>
+<li><strong>No network, no process spawning.</strong> The only filesystem operations are reading the script and the explicit save/load targets.</li>
+<li><strong>Deterministic.</strong> With the fixed seed, the same script on the same platform produces identical results.</li>
+</ul></div>
+</section>
+<section class="sect">
+<p class="kicker">A real program</p>
+<h2>Everything above, in six lines.</h2>
+<pre class="code"><span class="cm">// train.anaf -- Africa learns XOR</span>
+init Africa [2 -&gt; 4 -&gt; 1]
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+train Africa(inputs, targets) epochs=10000 lr=0.5
+predict Africa([1.0, 1.0]) -&gt; answer
+speak answer
+save Africa "brain.bin"
+</pre>
+<p><a class="btn btn-ghost" href="https://github.com/an-nita-llc/ANAF" >Full specification and source &rarr;</a></p>
+</section>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

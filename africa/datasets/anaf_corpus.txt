@@ -1,0 +1,464 @@
+// ============================================================
+//  demo.anaf -- Africa's first conversation (v0.5)
+//
+//  Trains a small recurrent net to continue a smooth cyclic
+//  sequence, resets its state, then talks to you: type numbers,
+//  Africa responds -- and remembers the conversation in its
+//  fixed-size state.
+//
+//  Run from the repository root:
+//      anaf.exe africa\models\chat\demo.anaf
+//  Then type numbers, one line per turn; 'quit' to end.
+// ============================================================
+
+init Africa [1 -> 12 -> 1]
+
+load_csv hist, nextv "africa/models/chat/sine_sequence.csv" 1
+
+// Learn to continue the sequence (stateful: the rows form one timeline)
+train Africa(hist, nextv) epochs=4000 lr=0.05 stateful
+
+// Fresh memory for the conversation
+reset Africa
+
+// Talk to Africa
+chat Africa
+
+// ============================================================
+//  stream_demo.anaf -- 1M+ context streaming in O(1) RAM (v0.3)
+//
+//  Africa reads a file byte-by-byte through a fixed-size
+//  recurrent state. RAM usage never grows with file size or
+//  step count -- the state is a constant-size vector, and the
+//  file is consumed through a 4 KB rolling buffer.
+//
+//  The "learn" flag trains next-byte prediction with truncated
+//  backpropagation-through-time at every step.
+// ============================================================
+
+// One input (current byte), 32 recurrent hidden units, one output (next byte)
+init Africa [1 -> 32 -> 1]
+
+// Stream the interpreter's own source code (up to 1,000,000 steps;
+// ends early at end-of-file), learning from every byte pair
+stream Africa "lang/src/anaf.c" steps=1000000 lr=0.05 learn
+
+// Ask Africa what comes next after byte 0.5 -- stateful inference
+// on the context it just built
+predict Africa([0.5]) -> next_byte stateful
+speak next_byte max=1
+
+// Persist the context-trained brain
+save Africa "africa_context.bin"
+
+// ============================================================
+//  gen.anaf -- Africa's generative model (v0.10)
+//
+//  Trains a character-level next-char predictor (softmax CE
+//  head) on the .anaf corpus -- the language's own source --
+//  scores it on held-out text, writes its first free-form
+//  samples, then DRAFTS candidate programs through the
+//  validity gate: K candidates are sampled, every line is
+//  statically judged, and the best one is printed with
+//  per-line verdicts.
+//
+//  Run from the repository root:
+//      anaf.exe africa\models\gen\gen.anaf
+//      ./anaf africa/models/gen/gen.anaf
+//
+//  Honest limits: the alphabet is 64 characters (case-folded
+//  except the keyword letters A and F); the model learns the
+//  shape of the language, and `draft` measures how much of it
+//  parses as real .anaf syntax. Validity-gated, not guaranteed
+//  runnable -- the judge tells you the truth either way.
+// ============================================================
+
+init Africa [64 -> 48 -> 64] ce
+
+train_chars "africa/datasets/anaf_corpus.txt" epochs=500 lr=0.05
+
+score_chars "africa/models/xor/train.anaf"
+
+generate Africa length=240 temperature=0.8 top_k=6 seed=42
+
+draft Africa lines=6 best_of=4 temperature=0.9 seed=3
+
+draft Africa lines=6 best_of=4 temperature=0.9 seed=3 prompt="init Africa [64 -> 48 -> 64] ce"
+
+save Africa "africa_gen.bin"
+
+// ============================================================
+//  iris.anaf -- Africa's first real-world dataset (v0.2)
+//
+//  Trains on the classic Fisher Iris dataset: 150 samples,
+//  4 measurements, 3 species (one-hot encoded targets).
+//  Loaded from CSV with the load_csv command.
+// ============================================================
+
+// Boot Africa: 4 inputs, 8 hidden neurons, 3 outputs (one per species)
+init Africa [4 -> 8 -> 3]
+
+// Load 150 rows: first 4 columns -> inputs, last 3 -> targets
+load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+
+// Train
+train Africa(inputs, targets) epochs=5000 lr=0.1
+
+// Predict on one known flower from each species
+predict Africa([5.1, 3.5, 1.4, 0.2]) -> setosa
+predict Africa([7.0, 3.2, 4.7, 1.4]) -> versicolor
+predict Africa([6.3, 3.3, 6.0, 2.5]) -> virginica
+
+// Expected: first output dominant for setosa, second for versicolor,
+// third for virginica
+speak setosa
+speak versicolor
+speak virginica
+
+// Persist the trained iris brain
+save Africa "africa_iris.bin"
+
+// ============================================================
+//  iris_relu.anaf -- v0.3 showcase: deep network + ReLU
+//
+//  Same real-world task as the sigmoid Iris model, but with
+//  TWO hidden layers and ReLU activation -- proving the
+//  multi-layer engine and activation keywords work on real data.
+//
+//  Configuration notes (learned the hard way):
+//    - Wide layers (16 + 8 units) give redundancy: individual
+//      dying ReLU units cannot collapse the whole network.
+//    - Gentle lr (0.03): higher rates kill ReLU units on
+//      unnormalized data (see the dying-ReLU warning in
+//      africa/docs/ARCHITECTURE.md).
+//    - With the engine's portable PRNG, these settings produce
+//      identical results on every platform (CI enforces this).
+// ============================================================
+
+// Boot Africa: 4 inputs, 16 + 8 hidden neurons (two layers), 3 outputs
+init Africa [4 -> 16 -> 8 -> 3] relu
+
+// Load 150 rows: first 4 columns -> inputs, last 3 -> targets
+load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+
+// Train
+train Africa(inputs, targets) epochs=10000 lr=0.03
+
+// Predict on one known flower from each species
+predict Africa([5.1, 3.5, 1.4, 0.2]) -> setosa
+predict Africa([7.0, 3.2, 4.7, 1.4]) -> versicolor
+predict Africa([6.3, 3.3, 6.0, 2.5]) -> virginica
+
+speak setosa
+speak versicolor
+speak virginica
+
+save Africa "africa_iris_relu.bin"
+
+// ============================================================
+//  qa.anaf -- Africa's first question answering (v0.6)
+//
+//  Word-level neural retrieval QA:
+//    1. Questions are tokenized into multi-hot bag-of-words
+//       vectors (built by tools/build_qa_dataset.ps1)
+//    2. A small network scores all known answers
+//    3. The best-matching answer is returned with confidence
+//
+//  Honest note: Africa answers from its trained knowledge base
+//  (Liberia + Africa facts: 14 answers, 62-word vocabulary).
+//  Out-of-domain questions get an honest "i do not know that yet".
+//  To grow what Africa knows: edit $KB in
+//  tools/build_qa_dataset.ps1, re-run the builder, and update
+//  the numbers below.
+//
+//  Run from the repository root:
+//      anaf.exe africa\models\qa\qa.anaf
+// ============================================================
+
+init Africa [62 -> 48 -> 14]
+
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 62
+
+train Africa(questions, answers) epochs=12000 lr=0.1
+
+load_vocab "africa/datasets/qa/africa_qa.vocab"
+
+save Africa "africa_qa.bin"
+
+qa Africa
+
+// ============================================================
+//  predict_temp.anaf -- first real-data pipeline model
+//  (african_macro / climate)
+//
+//  Trains on real weather records for Monrovia, Liberia
+//  (Open-Meteo archive, CC-BY 4.0, fetched and normalized by
+//  tools/fetch_data.ps1).
+//
+//  Task: predict tomorrow's mean temperature (normalized to
+//  [0,1]) from today's temperature.
+//
+//  The bar to beat: the mean-prediction baseline MSE recorded
+//  in africa/datasets/african_macro/scaling_params.json.
+// ============================================================
+
+init Africa [1 -> 16 -> 1]
+
+load_csv temp, next_temp "africa/datasets/african_macro/monrovia_temp_pairs.csv" 1
+
+train Africa(temp, next_temp) epochs=3000 lr=0.05
+
+// Predict tomorrow from a typical Monrovia day (mid-scale input)
+predict Africa([0.5]) -> tomorrow
+speak tomorrow max=1
+
+// ============================================================
+//  xor.anaf -- Africa's first real test
+//
+//  The XOR problem: impossible for a single-layer perceptron,
+//  solved here by a 2-layer network with backpropagation.
+// ============================================================
+
+// Boot Africa: 2 inputs, 4 hidden neurons, 1 output
+init Africa [2 -> 4 -> 1]
+
+// XOR truth table (4 rows, flat-packed)
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+
+// Train for 10,000 epochs at learning rate 0.5
+train Africa(inputs, targets) epochs=10000 lr=0.5
+
+// Test all four XOR cases
+predict Africa([0.0, 0.0]) -> p0
+predict Africa([0.0, 1.0]) -> p1
+predict Africa([1.0, 0.0]) -> p2
+predict Africa([1.0, 1.0]) -> p3
+
+// Expected: p0 ~ 0.0, p1 ~ 1.0, p2 ~ 1.0, p3 ~ 0.0
+speak p0
+speak p1
+speak p2
+speak p3
+
+// Persist Africa's trained weights to disk
+save Africa "africa_xor.bin"
+
+// ============================================================
+//  verify_load.anaf -- proves Africa's memory persists.
+//  No training here: Africa wakes up with the brain it saved
+//  in a completely separate process run.
+// ============================================================
+
+load Africa "africa_xor.bin"
+
+predict Africa([0.0, 1.0]) -> a
+predict Africa([1.0, 1.0]) -> b
+
+speak a
+speak b
+
+// ============================================================
+//  bounds_check.anaf -- language stress test (must exit 0).
+//
+//  Exercises the static arena beyond the XOR example: a larger
+//  network, multi-row flat-packed tensors, and inference on an
+//  unseen input. Any bounds violation would abort here.
+// ============================================================
+
+init Africa [8 -> 16 -> 2]
+
+// 2 samples x 8 inputs, flat-packed into one tensor
+data inputs = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+data targets = [0.5, 0.5, 0.5, 0.5]
+
+train Africa(inputs, targets) epochs=100 lr=0.1
+
+// Inference on an input outside the training set
+predict Africa([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]) -> r
+speak r
+
+// Output budget: print only the first element of the tensor
+speak r max=1
+
+// invalid_activation.anaf -- MUST fail (used by the CI rejection test).
+// "foo" is not a valid activation keyword.
+init Africa [2 -> 4 -> 1] foo
+
+// ============================================================
+//  invalid_ce_required.anaf -- must fail (exit 1)
+//
+//  train_chars on a sigmoid-head model: character training
+//  requires the softmax CE head (v0.10), so a plain
+//  [64 -> 48 -> 64] init is rejected fail-closed with a
+//  message telling you to add the `ce` keyword.
+// ============================================================
+init Africa [64 -> 48 -> 64]
+train_chars "africa/models/xor/train.anaf" epochs=1 lr=0.1
+
+// invalid_csv.anaf -- MUST fail (used by the CI rejection test).
+// Row 4 of the CSV contains a non-numeric field; the loader must
+// reject it with the script line number and exit code 1.
+init Africa [1 -> 4 -> 1]
+load_csv ix, iy "lang/tests/bad_data.csv" 1
+
+// invalid_csv_cols.anaf -- MUST fail (used by the CI rejection test).
+// "1junk" is not a valid column count; strict parsing must reject it
+// instead of silently reading the leading 1.
+load_csv ix, iy "lang/tests/bad_data.csv" 1junk
+
+// invalid_dimension.anaf -- MUST fail (used by the CI rejection test).
+// 99 inputs exceeds the MAX_IN static limit of 32.
+init Africa [99 -> 4 -> 1]
+
+// invalid_export.anaf -- MUST fail (used by the CI rejection test).
+// "bogus" is not a valid export_web option.
+export_web "out.html" title="t" bogus="1"
+
+// ============================================================
+//  invalid_generate.anaf -- must fail (exit 1)
+//
+//  generate on a model that is not the 64-character alphabet
+//  net: sampling is only defined over the fixed character
+//  table, so the command fails closed with a clear error.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+generate Africa length=10
+
+// ============================================================
+//  invalid_site_export.anaf -- must fail (exit 1)
+//
+//  export_site without a loaded vocabulary: the chat page
+//  bakes the word model, so the command fails closed with a
+//  clear error instead of exporting a broken site. No files
+//  are written before the preconditions pass.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+data inputs = [0.0, 0.0]
+data targets = [0.0]
+train Africa(inputs, targets) epochs=1 lr=0.1
+export_site "docs" title="Must Fail"
+
+// invalid_tensor.anaf -- MUST fail (used by the CI rejection test).
+// "two" is not a number; strict parsing must reject it.
+data broken = [1.0, two]
+
+// ============================================================
+//  invalid_train_chars.anaf -- must fail (exit 1)
+//
+//  train_chars on a non-character model: the input and output
+//  layers must span the fixed 64-character alphabet, so a
+//  [2 -> 4 -> 1] network is rejected fail-closed.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+data inputs = [0.0, 0.0]
+data targets = [0.0]
+train Africa(inputs, targets) epochs=1 lr=0.1
+train_chars "africa/models/xor/train.anaf" epochs=1 lr=0.1
+
+// ============================================================
+//  iris.anaf -- generates the Iris demo page (docs/iris.html)
+//
+//  Trains the sigmoid Iris model and exports a light-themed
+//  page with real measurement labels and species names.
+//
+//  Run from the repository root:
+//      anaf web\iris.anaf          (Windows)
+//      ./anaf web/iris.anaf        (Linux/macOS)
+// ============================================================
+
+init Africa [4 -> 8 -> 3]
+
+load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+
+train Africa(inputs, targets) epochs=5000 lr=0.1
+
+export_web "docs/iris.html" title="Africa on real flowers" tagline="Fisher Iris, 150 samples -- send a flower's measurements and Africa classifies it live in your browser." theme="daylight" layout="chat" labels="setosa,versicolor,virginica" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+
+// ============================================================
+//  landing.anaf -- builds the project landing page
+//
+//  Trains Africa on XOR right here, then bakes the trained
+//  weights into a single self-contained HTML page with a live
+//  in-browser playground. No server, no JavaScript frameworks,
+//  no third-party anything: the page IS the compiled artifact.
+//
+//  Run from the repository root:
+//      anaf web\landing.anaf          (Windows)
+//      ./anaf web/landing.anaf        (Linux/macOS)
+//
+//  Output: docs/index.html -- host it anywhere (e.g. GitHub
+//  Pages from the docs/ folder on main).
+// ============================================================
+
+init Africa [2 -> 6 -> 1]
+
+data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
+data targets = [0.0, 1.0,  1.0, 0.0]
+
+train Africa(inputs, targets) epochs=8000 lr=0.5
+
+export_web "docs/index.html" title="Africa AI Engine" tagline="A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser." theme="midnight" layout="chat" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+
+// ============================================================
+//  qa.anaf -- generates the word Q&A page (docs/qa.html)
+//
+//  Trains the knowledge-base QA model, loads the vocabulary,
+//  and exports a chat page where visitors ask questions in
+//  WORDS and Africa answers from its trained knowledge --
+//  entirely in their browser, with the honest confidence floor.
+//
+//  Run from the repository root:
+//      anaf web\qa.anaf          (Windows)
+//      ./anaf web/qa.anaf        (Linux/macOS)
+//
+//  To grow what Africa knows: edit $KB in
+//  tools/build_qa_dataset.ps1, re-run it, and update the
+//  numbers below if the vocabulary size changes.
+// ============================================================
+
+init Africa [62 -> 48 -> 14]
+
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 62
+
+train Africa(questions, answers) epochs=12000 lr=0.1
+
+load_vocab "africa/datasets/qa/africa_qa.vocab"
+
+export_web "docs/qa.html" title="Ask Africa" tagline="A tiny neural network that answers questions in words -- trained on a Liberia and Africa knowledge base, running entirely in your browser." theme="emerald" layout="chat" link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+
+// ============================================================
+//  site.anaf -- generates the FULL website into docs/ (v0.8)
+//
+//  Trains the word Q&A brain, loads the vocabulary, then one
+//  export_site command bakes a complete multi-page static site:
+//
+//    docs/index.html     splash + onboarding deck + landing
+//    docs/ai.html        the AI, described from the engine's real state
+//    docs/language.html  rendered from the engine's command registry
+//    docs/chat.html      AnnitaPlug-style live chat (QA brain baked in)
+//    docs/site.css       shared design system (AnnitaPlug tokens)
+//    docs/site.js        shared runtime (theme, nav, onboarding, chat)
+//
+//  No server, no login, no frameworks: host docs/ anywhere
+//  (GitHub Pages serves it at /ANAF/ from the docs/ folder).
+//
+//  Run from the repository root:
+//      anaf web\site.anaf          (Windows)
+//      ./anaf web/site.anaf        (Linux/macOS)
+//
+//  The chat page requires the QA vocabulary to be loaded
+//  (same contract as `qa Africa`); export_site fails closed
+//  without it.
+// ============================================================
+
+init Africa [62 -> 48 -> 14]
+
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 62
+
+train Africa(questions, answers) epochs=12000 lr=0.1
+
+load_vocab "africa/datasets/qa/africa_qa.vocab"
+
+export_site "docs" title="Africa" tagline="A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks." link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"
+

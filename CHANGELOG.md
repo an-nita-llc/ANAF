@@ -3,6 +3,77 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.10 (the judge arrives: CE head, static syntax judge, validity-gated drafting)
+
+### Added
+
+- **`ce` keyword on `init`** — softmax cross-entropy output head for character models. Brain format **v4** (new `ce_head` field, load-validated `∈ {0,1}`); v3 brains are rejected by the version check with a retrain-and-re-save message (the documented migration path).
+- **`judge "<file>"`** — static syntax audit: parses every line as SPEC grammar (command names, argument shapes, strict numbers, quote balance) and reports per-line verdicts + valid rate. **Never executes anything.** Intentionally stricter than the engine's lenient parses: for gating drafts, "will this run?" must be answered safely. Option *semantics* stay the commands' job.
+- **`draft Africa lines=N [best_of=K] ...`** — validity-gated generation: samples K candidate programs (stopping at line boundaries), judges every line, prints the best with per-line `ok`/`BAD` verdicts. Ranking makes comment spam unwinnable (candidates with code lines always outrank comment-only ones); the summary separates total valid lines from **non-comment** valid lines; candidate *k* uses `seed + k*7919` (fully deterministic); `prompt` warm-start supported.
+- **`lang/tests/invalid_ce_required.anaf`** — char commands on a non-CE model fail closed with the fix in the message.
+- **CI**: judge gate over every real `.anaf` script (zero invalid lines); accuracy floor 45% with perplexity + draft assertions; determinism step now covers train + generate + draft.
+
+### Changed
+
+- **Alphabet**: `GEN_CHARS` now includes the keyword letters `A` and `F` (generated text can spell `Africa`; drafts can be runnable, not just code-shaped) and 24 punctuation marks; other uppercase folds to lowercase; tabs/unknown chars fold to space.
+- `train_chars`: softmax-CE loss (nats) + **linear lr decay to 10%**; `generate`: direct softmax log-prob sampling (the inverse-sigmoid transform is gone); `score_chars`: reports mean CE + **perplexity** (`exp(mean CE)`, uniform = 64).
+- `COMMAND_TABLE` completed — `train_chars`/`generate`/`score_chars` (missed in v0.9) plus `judge`/`draft` now render on the generated language page.
+- Roadmap renumbered: v0.10 = this release; GRU/embeddings/mini-batching → v0.11; transpiler → v0.12; self-hosting → v0.13.
+
+### Verified
+
+- Strict compile (`-Wall -Wextra`) zero warnings.
+- Held-out (XOR script as unseen text, 24-file / 17,876-char corpus): **top-1 53.16%** (uniform 1.56%), **CE 1.733 nats, perplexity 5.7** (uniform 64). Identical in sandbox and repo runs.
+- **Judge battery**: all 14 valid `.anaf` files at 100% (0 invalid); syntax-error fixtures still caught; semantic-failure fixtures (wrong topology, missing vocab, bad CSV *data*) correctly judged syntactically valid — the judge is syntax, not semantics.
+- **Determinism**: two full train+generate+draft runs byte-identical.
+- **Negative paths**: v3 brain rejected; non-CE model rejected for all four char commands; wrong topology rejected — all exit 1 with the fix in the message.
+- **Site battery**: regenerated with v0.10 (banner, no footer, hamburger), 6/6 files byte-identical across runs, `node --check` clean.
+- Development note (honesty per house standard): the first CE implementation carried a **sign error** (gradient ascent — loss pinned at `-log(eps)`, output collapsed to a single character). The epoch-loss printout caught it immediately; fixed to `(t − p)` descent, with a comment in `train_step` documenting why the sign matters. The judge also shipped with three bugs caught by its own battery before release (a `strchr` off-by-one that stranded callers inside quoted strings, `train`/`predict` prefix offsets landing on `(`, and a missing `)` consumption in `predict`) — all fixed and re-verified at 100%.
+
+## [Unreleased] — v0.9 part 1 (Africa gets a pen: character-level generation)
+
+### Added
+
+- **`train_chars "<corpus>" epochs=N lr=F`** — character-level next-char training over a text corpus through the recurrent state (same truncated-BPTT `train_step` as stateful training). Strict option parsing (v0.7.1 standard); corpus capped at 32,768 chars (fail closed); model must be `init Africa [64 -> H -> 64]`.
+- **`generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]`** — seeded autoregressive sampling: sigmoid scores → inverse-sigmoid logits → temperature → repetition penalty (default 1.5, kills "the the the" collapse) → optional top-k → softmax → xorshift32 pick. Deterministic per seed+brain; prompt warms the state.
+- **`score_chars "<file>"`** — honest held-out evaluation: top-1 next-char accuracy (uniform baseline 1.56%) + mean MSE.
+- **Fixed 64-character alphabet** (`GEN_CHARS`: space, newline, a–z, 0–9, 26 code punctuation marks) — identical ids on every platform and corpus, so char-trained brains need no vocab file and the v3 brain format is unchanged. Case-folded; unknown chars fold to space (documented limits).
+- **`tools/build_corpus.ps1` + `africa/datasets/anaf_corpus.txt`** — Africa's homework: every `.anaf` file in the repo (23 files, ~17K chars), deterministic sorted order, LF/no-BOM, cap-enforced. SOURCES.md entry added.
+- **`africa/models/gen/gen.anaf`** — trains `[64 -> 48 -> 64]` for 300 epochs on the corpus, scores held-out text, generates two sampled streams, saves the brain.
+- **CI**: char-LM gate (accuracy ≥ 45% floor) + full-pipeline determinism diff (two runs byte-identical) + `invalid_train_chars.anaf` / `invalid_generate.anaf` rejection tests.
+
+### Changed
+
+- **Website**: hamburger navigation at every screen size (drop-panel drawer, closes on link tap); footer removed from all generated pages (owner decision).
+- Version banner 0.9; roadmap renumbered — v0.9 split into part 1 (generation mechanics, shipped) and part 2 (softmax+CE head, GRU cells, embeddings, mini-batching, lr decay, validity-gated generation); transpiler → v0.10, self-hosting → v0.11.
+
+### Verified
+
+- Clean strict compile (`-Wall -Wextra`, zero warnings).
+- Held-out top-1 next-char accuracy: **48.87–49.95%** across corpus versions (uniform baseline 1.56% — ~32×); MSE 0.76 → 0.68 over 300 epochs.
+- **Determinism**: two full `gen.anaf` runs byte-identical (training + scoring + sampling + save); site regeneration 6/6 files byte-identical.
+- Generated text shows real learned tokens (`africa`, `anaf`, `answe`, `->`, brackets, digits, quotes) — style, not semantics: honest limit of a 48-neuron Elman layer with MSE-on-one-hot; part 2 addresses it.
+- Site battery: `node --check` clean, QA chat semantics unchanged, negative paths (no vocab, unknown option, missing folder, wrong topology) all fail closed with exit 1.
+
+## [Unreleased] — v0.8 (the website builds itself)
+
+### Added
+
+- **`export_site "<dir>"`** — one command generates a complete multi-page static website into an existing folder: `index.html` (splash/loading screen + 5-slide onboarding deck remembered via `localStorage` + landing with live engine stats), `ai.html` (the AI described from the engine's real state: topology, activation, parameters, final loss, vocabulary, brain file size, "what Africa is not" honesty box), `language.html` (rendered from the engine's own command registry + the real compile-time constants — cannot drift from the code), `chat.html` (AnnitaPlug-style live chat: the trained word model baked into a data block, confidence bars, honest fallback, suggested questions), plus shared `site.css` (light/dark design system, responsive, reduced-motion) and `site.js` (theme, nav, splash, onboarding, chat runtime).
+- **Command registry** (`COMMAND_TABLE` in the engine) — the language documents itself; `export_site` renders it into the language page.
+- **`web/site.anaf`** — trains the QA brain and exports the full site to `docs/` (GitHub Pages).
+- **Chat semantics mirror terminal `qa Africa` exactly**: 0.30 confidence floor, last-answer fallback, unknown-word hint — verified in Node against the baked weights (capital → 99% monrovia, hello → 99%, flag → 95%, boiling point → honest fallback, garbage → hint).
+- **Fail-closed preconditions**: trained/loaded brain + loaded vocabulary required; vocabulary/network dimension mismatch rejected; the output folder must already exist (no mkdir, no spawning); nothing is written before the checks pass.
+- **CI**: full-website export gate (page structure + `node --check docs/site.js`) and `invalid_site_export.anaf` rejection test.
+
+### Changed
+
+- Version banner 0.8; roadmap renumbered — website = v0.8 (shipped), generation → v0.9, transpiler → v0.10, self-hosting → v0.11 (the stale duplicate v0.6/v0.7 entries are now correctly numbered).
+
+### Verified
+
+- Clean compile `-Wall -Wextra` (zero warnings); site generation deterministic (two runs byte-identical across all six files); `node --check` clean; three negative paths (no vocabulary, unknown option, missing folder) fail closed with exit 1 and create no partial output.
+
 ## [Unreleased] — v0.7.1 (hardening: trust nothing that comes off disk)
 
 ### Fixed

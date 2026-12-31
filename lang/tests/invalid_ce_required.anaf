@@ -1,0 +1,10 @@
+// ============================================================
+//  invalid_ce_required.anaf -- must fail (exit 1)
+//
+//  train_chars on a sigmoid-head model: character training
+//  requires the softmax CE head (v0.10), so a plain
+//  [64 -> 48 -> 64] init is rejected fail-closed with a
+//  message telling you to add the `ce` keyword.
+// ============================================================
+init Africa [64 -> 48 -> 64]
+train_chars "africa/models/xor/train.anaf" epochs=1 lr=0.1

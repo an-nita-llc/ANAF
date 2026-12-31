@@ -1,182 +1,151 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Africa AI Engine</title>
-<style>
-body.midnight{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--line:#30363d;--accent:#00e676;--muted:#8b949e;--shadow:rgba(0,0,0,.35)}
-body.daylight{--bg:#ffffff;--fg:#1f2328;--card:#f6f8fa;--line:#d0d7de;--accent:#0a7d32;--muted:#59636e;--shadow:rgba(31,35,40,.08)}
-body.emerald{--bg:#03120c;--fg:#e9f7ef;--card:#0a2015;--line:#1c3b2a;--accent:#2dd4a0;--muted:#79a68f;--shadow:rgba(0,0,0,.4)}
-body.sunset{--bg:#190d13;--fg:#fdeee4;--card:#251319;--line:#4b2430;--accent:#fb923c;--muted:#b28a7d;--shadow:rgba(0,0,0,.4)}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .3s,color .3s}
-main{max-width:780px;margin:0 auto;padding:56px 20px}
-h1{font-size:2.5rem;line-height:1.15;margin:0 0 10px;font-weight:800;background:linear-gradient(92deg,var(--accent),var(--fg));-webkit-background-clip:text;background-clip:text;color:transparent}
-h2{margin-top:0;font-size:1.3rem}
-.tagline{color:var(--muted);font-size:1.12rem;margin:0 0 8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px;margin:26px 0;box-shadow:0 10px 34px var(--shadow)}
-.hint{color:var(--muted);margin-top:0}
-label{display:block;margin:10px 0}
-input[type=number]{width:130px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-button{margin-top:14px;padding:10px 22px;font-size:1rem;font-weight:600;border:0;border-radius:10px;background:var(--accent);color:var(--bg);cursor:pointer;transition:transform .12s,filter .12s}
-button:hover{filter:brightness(1.12);transform:translateY(-1px)}
-button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);margin-top:0}
-.row{display:flex;align-items:center;gap:10px;margin:8px 0}
-.row span:first-child{width:110px;color:var(--muted)}
-.row span:last-child{width:70px;text-align:right;font-variant-numeric:tabular-nums}
-.bar{flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}
-.fill{height:100%;background:var(--accent);transition:width .35s ease}
-#result{margin-top:16px}
-.err{color:#ff6b6b}
-.chat-log{max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;margin:16px 0;padding:4px}
-.msg{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;animation:pop .18s ease}
-@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.msg.user{align-self:flex-end;background:var(--card);border:1px solid var(--accent)}
-.msg.africa{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
-.msg .bars{margin-top:8px;min-width:230px}
-.chat-row{display:flex;gap:8px;flex-wrap:wrap}
-.chat-row input[type=text]{flex:1;min-width:190px;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:1rem}
-.chat-row button{margin-top:0}
-.dim{color:var(--muted);font-size:.85em}
-ul.features{color:var(--muted);padding-left:20px}
-footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:0.9rem}
-a{color:var(--accent)}
-.toggle{position:fixed;top:14px;right:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:6px 12px;cursor:pointer;font-size:1.1rem;margin-top:0}
-@media(max-width:600px){main{padding:30px 14px}h1{font-size:1.9rem}.card{padding:18px}.msg{max-width:94%}}
-</style>
+<title>Africa · Home</title>
+<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
-<body class="midnight">
-<main>
-<button class="toggle" onclick="toggleTheme()" title="Cycle theme">&#9788;</button>
-<h1>Africa AI Engine</h1>
-<p class="tagline">A tiny offline-first neural network, trained live by a programming language built from scratch -- zero dependencies, zero cloud, runs in your browser.</p>
-<p class="hint">This brain was trained live by annita_africa itself (final loss 0.000340) &mdash; no frameworks were involved.</p>
-<section class="card">
-<h2>Talk to Africa live</h2>
-<p class="hint">A real conversation: every message you send runs Africa's trained weights with its recurrent memory carried across turns -- all inside your browser. Nothing is sent anywhere.</p>
-<div id="chatLog" class="chat-log">
-<div class="msg africa">Hi, I'm Africa. Send me numbers and I'll respond -- my memory stays on between turns.</div>
+<noscript><style>.splash,.onboard{display:none!important}</style></noscript>
+<body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<nav class="nav-links" id="navLinks" aria-label="Main">
+<a href="index.html" aria-current="page" class="active">Home</a>
+<a href="ai.html">The AI</a>
+<a href="language.html">The Language</a>
+<a href="chat.html" class="nav-cta">Talk to Africa</a>
+</nav>
+<button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
+<button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
+</div></header>
+<div id="splash" class="splash">
+<div class="splash-mark" aria-hidden="true">A</div>
+<div class="splash-name">annita_africa</div>
+<div class="splash-bar" aria-hidden="true"><div class="splash-fill"></div></div>
+<div class="splash-status">brain trained live &middot; 6014 parameters &middot; final loss 0.000179</div>
+<button id="splashEnter" class="btn btn-splash" type="button">Enter</button>
 </div>
-<div class="chat-row">
-<input type="text" id="chatInput" autocomplete="off">
-<button onclick="sendTurn()">Send</button>
-<button class="ghost" onclick="newSession()">New session</button>
+<div id="onboard" class="onboard" hidden role="dialog" aria-modal="true" aria-label="Welcome to Africa">
+<div class="ob-card">
+<button id="obSkip" class="ob-skip" type="button">Skip intro</button>
+<section class="ob-slide tone-brand active">
+<p class="ob-eyebrow">Welcome</p>
+<h2 class="ob-title">Meet Africa.</h2>
+<p class="ob-desc">A tiny neural network built from scratch in C &mdash; no cloud, no frameworks, no login.</p>
+<ul class="ob-points">
+<li>Runs entirely in your browser</li>
+<li>Zero dependencies, zero tracking</li>
+<li>Every weight you can read</li>
+</ul>
+</section>
+<section class="ob-slide tone-accent">
+<p class="ob-eyebrow">The AI</p>
+<h2 class="ob-title">A real neural network.</h2>
+<p class="ob-desc">Trained with genuine backpropagation on a Liberia and Africa knowledge base &mdash; 62 words, 14 answers.</p>
+<ul class="ob-points">
+<li>Word-level question answering</li>
+<li>Honest 30% confidence floor</li>
+<li>Says &ldquo;I do not know&rdquo; instead of guessing</li>
+</ul>
+</section>
+<section class="ob-slide tone-surface">
+<p class="ob-eyebrow">How it works</p>
+<h2 class="ob-title">Trained here. Runs with you.</h2>
+<p class="ob-desc">The trained weights are baked into this page as plain numbers &mdash; a generated forward pass runs on your device.</p>
+<ul class="ob-points">
+<li>Nothing is sent anywhere</li>
+<li>Works offline once loaded</li>
+<li>Source view shows the whole brain</li>
+</ul>
+</section>
+<section class="ob-slide tone-brand">
+<p class="ob-eyebrow">Radical honesty</p>
+<h2 class="ob-title">It admits what it does not know.</h2>
+<p class="ob-desc">Below the confidence floor Africa refuses instead of guessing &mdash; transparency by design, not by accident.</p>
+<ul class="ob-points">
+<li>No hallucinated answers</li>
+<li>Confidence shown on every reply</li>
+<li>Open source under GPLv3</li>
+</ul>
+</section>
+<section class="ob-slide tone-accent">
+<p class="ob-eyebrow">Try it</p>
+<h2 class="ob-title">Ask it something.</h2>
+<p class="ob-desc">Start with the capital, the flag, the language &mdash; or just say hello.</p>
+<ul class="ob-points">
+<li>Live chat, no sign-up</li>
+<li>Every answer carries its confidence</li>
+<li>Then read how the whole thing works</li>
+</ul>
+</section>
+<div class="ob-nav">
+<button id="obBack" class="btn btn-ghost btn-sm" type="button">Back</button>
+<div class="ob-dots" role="group" aria-label="Slides">
+<button class="ob-dot on" type="button" aria-label="Slide 1"></button>
+<button class="ob-dot" type="button" aria-label="Slide 2"></button>
+<button class="ob-dot" type="button" aria-label="Slide 3"></button>
+<button class="ob-dot" type="button" aria-label="Slide 4"></button>
+<button class="ob-dot" type="button" aria-label="Slide 5"></button>
+</div>
+<button id="obNext" class="btn btn-primary btn-sm" type="button">Next</button>
+</div>
+</div>
+</div>
+<div class="wrap">
+<main>
+<section class="hero">
+<p class="kicker">annita_africa v0.10 &middot; built from scratch in C &middot; topology [62->48->14]</p>
+<h1>Africa</h1>
+<p class="lede">A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks.</p>
+<div class="stats">
+<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000179</span></div>
+<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">62 <small>words</small></span></div>
+<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">14</span></div>
+<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">6014</span></div>
+</div>
+<div class="cta-row">
+<a class="btn btn-primary" href="chat.html">Talk to Africa</a>
+<a class="btn btn-ghost" href="ai.html">How it works</a>
+<a class="btn btn-ghost" href="language.html">The language</a>
 </div>
 </section>
-<ul class="features">
-<li><strong>Zero dependencies</strong> &mdash; one static HTML file, no server, no build step for visitors</li>
-<li><strong>Private</strong> &mdash; inference runs client-side; nothing leaves the page</li>
-<li><strong>Transparent</strong> &mdash; Africa's exact weights are in this page's source</li>
-</ul>
-<footer>
-Built with <a href="https://github.com/an-nita-llc/ANAF">annita_africa</a> &middot; <a href="https://github.com/an-nita-llc/ANAF">View on GitHub</a> &middot; GPLv3
-</footer>
+<section class="sect">
+<p class="kicker">Why it matters</p>
+<h2>Small brain. Honest boundaries.</h2>
+<div class="grid-3">
+<div class="card"><span class="chip-tone t-ok">Private</span><h3>100% client-side</h3><p>Inference runs in the visitor's browser. No server, no login, no tracking &mdash; nothing ever leaves the page.</p></div>
+<div class="card"><span class="chip-tone t-info">Transparent</span><h3>Weights you can read</h3><p>The trained brain is baked into the page source as plain numbers. View source and see every weight and every learning rule.</p></div>
+<div class="card"><span class="chip-tone t-brand">From scratch</span><h3>Zero dependencies</h3><p>One C file, one script, one static site. No Python, no PyTorch, no cloud, no frameworks &mdash; just standard C.</p></div>
+</div>
+</section>
+<section class="sect">
+<p class="kicker">Built by its own language</p>
+<h2>The website is a compiled artifact.</h2>
+<p class="lede">This page was not hand-written. One script trained the brain, and the engine baked the entire site &mdash; every byte of HTML, CSS and JavaScript was emitted by annita_africa itself.</p>
+<pre class="code"><span class="cm">// the script that builds this website</span>
+init Africa [62 -&gt; 48 -&gt; 14]
+load_csv questions, answers ".../africa_qa_train.csv" 62
+train Africa(questions, answers) epochs=12000 lr=0.1
+load_vocab ".../africa_qa.vocab"
+<span class="cm">// one command bakes the whole site:</span>
+export_site "docs" title="Africa" tagline="..."
+</pre>
+<p><a class="btn btn-ghost" href="language.html">Read the language reference &rarr;</a></p>
+</section>
+<section class="sect">
+<p class="kicker">More to explore</p>
+<h2>Test it, then read it.</h2>
+<div class="demo-row">
+<a class="card" href="chat.html"><span class="chip-tone t-ok">Live</span><h3>Talk to Africa</h3><p>Ask about Liberia and Africa in words &mdash; every answer carries its confidence, and unknowns get an honest refusal.</p></a>
+<a class="card" href="qa.html"><span class="chip-tone t-brand">Classic</span><h3>QA page</h3><p>The original single-file question-answering demo, same brain, same honest floor.</p></a>
+<a class="card" href="iris.html"><span class="chip-tone t-info">Numbers</span><h3>Flower classification</h3><p>Africa sorts Iris flowers live from measurements &mdash; a numeric playground with real trained weights.</p></a>
+</div>
+</section>
 </main>
-<script>
-const TOPO = [2,6,1];
-const ACT = "sigmoid";
-const W = [
-[[-6.4234036903,-0.4240549262,-1.1438198511,5.1357460531,-0.0118267614,-0.8966755801],[5.9616587359,-0.2630148951,-0.3008784864,-5.7569741664,-0.0360946346,1.3079123642]],[[9.7119093964],[-0.6635889295],[-1.6075586605],[8.6863962939],[-0.5145490542],[-2.1767603303]]
-];
-const B = [
-[-3.1749696115,-0.4999342886,0.0557206910,-2.7387372796,-0.5695021267,0.8532220107],[-2.1142359029]
-];
-const LABELS = [];
-const HH = [
-[0.1275686576,0.0538045758,0.1034112775,0.0266006706,0.0239298720,0.0289611754],[-0.0151282452,-0.1696316909,0.1043266423,0.0055611478,0.0264081556,-0.0925302006],[-0.1422333394,-0.0653857089,0.1703495463,-0.0605808152,0.0555680970,0.0609360437],[0.0268908736,-0.1176864958,0.1163172565,-0.0563673480,-0.0761919694,0.1623493152],[-0.0145756118,0.0262233572,-0.1304106730,-0.1571255207,-0.1755129185,0.1552073328],[-0.1231814337,0.0111773510,-0.1556866727,0.1001248365,-0.0650436935,-0.0693142149]
-];
-function sigmoid(z){ if(z<-45)return 0; if(z>45)return 1; return 1/(1+Math.exp(-z)); }
-function actF(z){ return ACT==="relu" ? (z>0?z:0) : ACT==="tanh" ? Math.tanh(z) : sigmoid(z); }
-function forward(x){
-  let a=x;
-  for(let t=0;t<W.length;t++){
-    const z=new Array(TOPO[t+1]);
-    for(let j=0;j<TOPO[t+1];j++){
-      let sum=B[t][j];
-      for(let i=0;i<TOPO[t];i++) sum+=a[i]*W[t][i][j];
-      z[j]= t===W.length-1 ? sigmoid(sum) : actF(sum);
-    }
-    a=z;
-  }
-  return a;
-}
-function escH(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
-function addMsg(cls,html){
-  const log=document.getElementById('chatLog');
-  const d=document.createElement('div');
-  d.className='msg '+cls;
-  d.innerHTML=html;
-  log.appendChild(d);
-  log.scrollTop=log.scrollHeight;
-}
-let state=new Array(HH[0].length).fill(0);
-function forwardChat(x){
-  let a=x;
-  for(let t=0;t<W.length;t++){
-    const z=new Array(TOPO[t+1]);
-    for(let j=0;j<TOPO[t+1];j++){
-      let s=B[t][j];
-      for(let i=0;i<TOPO[t];i++) s+=a[i]*W[t][i][j];
-      if(t===0) for(let p=0;p<state.length;p++) s+=state[p]*HH[p][j];
-      z[j]= t===W.length-1 ? sigmoid(s) : actF(s);
-    }
-    a=z;
-    if(t===0) state=a.slice();
-  }
-  return a;
-}
-function answerHTML(y){
-  if(y.length===1) return y[0].toFixed(4);
-  let h='<div class="bars">';
-  for(let j=0;j<y.length;j++){
-    const pct=(y[j]*100).toFixed(2);
-    const nm=(j<LABELS.length)?LABELS[j]:('Output '+(j+1));
-    h+="<div class='row'><span>"+nm+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span>"+pct+"%</span></div>";
-  }
-  return h+'</div>';
-}
-function sendTurn(){
-  const inp=document.getElementById('chatInput');
-  const raw=inp.value;
-  if(!raw.trim())return;
-  const parts=raw.split(',');
-  const xs=[];
-  let ok=true;
-  for(let i=0;i<parts.length;i++){
-    const v=parseFloat(parts[i].trim());
-    if(!isFinite(v)){ok=false;break;}
-    xs.push(v);
-  }
-  if(!ok||xs.length!==TOPO[0]){
-    const hasLetters=/[a-zA-Z]/.test(raw);
-    addMsg('africa', hasLetters ? "I only understand numbers here -- for words and questions, open <a href='qa.html'>qa.html</a>." : "I need exactly "+TOPO[0]+" number(s), comma-separated.");
-    inp.value='';
-    return;
-  }
-  addMsg('user',escH(raw.trim()));
-  addMsg('africa',answerHTML(forwardChat(xs)));
-  inp.value='';
-  inp.focus();
-}
-function newSession(){
-  state=new Array(HH[0].length).fill(0);
-  document.getElementById('chatLog').innerHTML='';
-  addMsg('africa','Fresh session -- memory reset. Send me numbers.');
-}
-if(typeof document!=='undefined'&&document.getElementById('chatInput')){
-  document.getElementById('chatInput').placeholder='type '+TOPO[0]+' number(s), comma-separated';
-  document.getElementById('chatInput').addEventListener('keydown',function(e){if(e.key==='Enter')sendTurn();});
-}
-const THEMES=["midnight","daylight","emerald","sunset"];
-function toggleTheme(){
-  const b=document.body;
-  let i=THEMES.indexOf(b.className);
-  if(i<0)i=0;
-  b.className=THEMES[(i+1)%THEMES.length];
-  try{localStorage.setItem('anaf-theme',b.className);}catch(e){}
-}
-try{const t=localStorage.getItem('anaf-theme');if(THEMES.indexOf(t)>=0)document.body.className=t;}catch(e){}
-</script>
+</div>
+<script src="site.js"></script>
 </body>
 </html>

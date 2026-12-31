@@ -1,0 +1,34 @@
+// ============================================================
+//  site.anaf -- generates the FULL website into docs/ (v0.8)
+//
+//  Trains the word Q&A brain, loads the vocabulary, then one
+//  export_site command bakes a complete multi-page static site:
+//
+//    docs/index.html     splash + onboarding deck + landing
+//    docs/ai.html        the AI, described from the engine's real state
+//    docs/language.html  rendered from the engine's command registry
+//    docs/chat.html      AnnitaPlug-style live chat (QA brain baked in)
+//    docs/site.css       shared design system (AnnitaPlug tokens)
+//    docs/site.js        shared runtime (theme, nav, onboarding, chat)
+//
+//  No server, no login, no frameworks: host docs/ anywhere
+//  (GitHub Pages serves it at /ANAF/ from the docs/ folder).
+//
+//  Run from the repository root:
+//      anaf web\site.anaf          (Windows)
+//      ./anaf web/site.anaf        (Linux/macOS)
+//
+//  The chat page requires the QA vocabulary to be loaded
+//  (same contract as `qa Africa`); export_site fails closed
+//  without it.
+// ============================================================
+
+init Africa [62 -> 48 -> 14]
+
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 62
+
+train Africa(questions, answers) epochs=12000 lr=0.1
+
+load_vocab "africa/datasets/qa/africa_qa.vocab"
+
+export_site "docs" title="Africa" tagline="A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks." link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub"

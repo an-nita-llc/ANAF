@@ -71,6 +71,51 @@ jobs:
           grep -q "const ANSWERS" docs/qa.html
           grep -q "Ask Africa questions live" docs/qa.html
 
+      - name: Full website exports (v0.8)
+        run: |
+          ./anaf web/site.anaf | tee site_out.txt
+          grep -q "exported site" site_out.txt
+          test -s docs/index.html
+          test -s docs/ai.html
+          test -s docs/language.html
+          test -s docs/chat.html
+          test -s docs/site.css
+          test -s docs/site.js
+          grep -q 'id="splash"' docs/index.html
+          grep -q 'id="onboard"' docs/index.html
+          grep -q "Talk to Africa" docs/chat.html
+          grep -q "window.ANAF_CHAT" docs/chat.html
+          grep -q "export_site" docs/language.html
+          grep -q "MAX_STREAM" docs/language.html
+          grep -q "What Africa is not" docs/ai.html
+          node --check docs/site.js
+
+      - name: Africa writes its own language (v0.10)
+        run: |
+          ./anaf africa/models/gen/gen.anaf | tee gen_out.txt
+          grep -q "char training complete" gen_out.txt
+          grep -q "top-1 next-char accuracy" gen_out.txt
+          grep -q "perplexity" gen_out.txt
+          ACC=$(grep -oE "accuracy [0-9.]+" gen_out.txt | grep -oE "[0-9.]+")
+          awk "BEGIN{exit !($ACC >= 45)}" || { echo "accuracy $ACC below the 45% floor"; exit 1; }
+          grep -q "generated deterministically" gen_out.txt
+          grep -q "draft:" gen_out.txt
+
+      - name: Static judge validates every real script (v0.10)
+        run: |
+          for f in $(find africa/models web lang/tests -name '*.anaf' ! -name 'invalid_*' | sort); do
+            printf 'judge "%s"\n' "$f" > j.anaf
+            ./anaf j.anaf > j_out.txt 2>&1
+            grep -q "0 invalid" j_out.txt || { echo "judge found invalid lines in $f"; grep "INVALID" j_out.txt; exit 1; }
+          done
+
+      - name: Char training + generation + draft are deterministic (v0.10)
+        run: |
+          printf 'init Africa [64 -> 48 -> 64] ce\ntrain_chars "africa/datasets/anaf_corpus.txt" epochs=30 lr=0.1\ngenerate Africa length=60 temperature=0.8 top_k=6 seed=5\ndraft Africa lines=3 best_of=2 seed=9\n' > gen_det.anaf
+          ./anaf gen_det.anaf > det1.txt 2>&1
+          ./anaf gen_det.anaf > det2.txt 2>&1
+          diff det1.txt det2.txt
+
       - name: Real-data weather model beats baseline (v0.5)
         run: |
           ./anaf africa/models/weather/predict_temp.anaf | tee weather_out.txt
@@ -103,6 +148,10 @@ jobs:
           ./anaf lang/tests/invalid_csv_cols.anaf && exit 1 || true
           ./anaf lang/tests/invalid_activation.anaf && exit 1 || true
           ./anaf lang/tests/invalid_export.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_site_export.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_train_chars.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_generate.anaf && exit 1 || true
+          ./anaf lang/tests/invalid_ce_required.anaf && exit 1 || true
 
       - name: Corrupted brain files are rejected (hardening)
         run: |

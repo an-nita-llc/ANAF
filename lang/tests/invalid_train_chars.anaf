@@ -1,0 +1,12 @@
+// ============================================================
+//  invalid_train_chars.anaf -- must fail (exit 1)
+//
+//  train_chars on a non-character model: the input and output
+//  layers must span the fixed 64-character alphabet, so a
+//  [2 -> 4 -> 1] network is rejected fail-closed.
+// ============================================================
+init Africa [2 -> 4 -> 1]
+data inputs = [0.0, 0.0]
+data targets = [0.0]
+train Africa(inputs, targets) epochs=1 lr=0.1
+train_chars "africa/models/xor/train.anaf" epochs=1 lr=0.1

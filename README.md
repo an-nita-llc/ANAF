@@ -19,8 +19,11 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **Hardware Friendly** — trains and runs in kilobytes of static RAM on a standard CPU. No GPU required.
 - **Unbounded Context, Constant Memory** — `stream Africa` pushes files of any length through a fixed-size recurrent state: 1,000,000+ steps in seconds, O(1) RAM.
 - **The Language Builds the Website** — `export_web` bakes Africa's trained weights into one static HTML file with a live in-browser playground: host it anywhere, even GitHub Pages.
+- **A Whole Website, One Command** — `export_site` generates the full multi-page site: splash, onboarding deck, AI + language info pages, and an AnnitaPlug-style live chat — all baked into static HTML/CSS/JS, no server, no login.
 - **It Talks Back** — `chat Africa` opens an interactive conversation in your terminal, and `export_web ... layout="chat"` ships that same conversation to the web: bubbles, turn-by-turn input, and recurrent memory running entirely in the visitor's browser.
 - **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base, with an honest confidence floor and held-out-tested generalization (10/10 unseen phrasings) — and `web/qa.anaf` ships the same Q&A to a webpage where visitors ask in words.
+- **It Writes Its Own Language** — `train_chars` + `generate Africa`: a character-level model with a softmax cross-entropy head, trained on the repo's own `.anaf` source — 53% top-1 next-character accuracy, perplexity 5.7 (uniform = 64) — with deterministic seeded sampling, temperature, top-k and a repetition penalty.
+- **It drafts its own programs** — `judge` audits any `.anaf` file's syntax line by line (never executes); `draft Africa` samples K candidate programs, judges every line, and prints the best with per-line verdicts — validity-gated generation that is honest about what parses.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
 - **Fully Transparent** — every weight and every learning rule is visible. No black boxes.
@@ -134,6 +137,76 @@ The engine now understands **words**. `tools/build_qa_dataset.ps1` compiles a cu
 
 **In the browser (v0.7):** [`web/qa.anaf`](web/qa.anaf) exports the same Q&A as a webpage — [an-nita-llc.github.io/ANAF/qa.html](https://an-nita-llc.github.io/ANAF/qa.html), emerald theme. `export_web` detects the loaded vocabulary and embeds the word table, the answers, and a JavaScript tokenizer: visitors ask questions in words and get the same confident answers behind the same honest 30% floor — all client-side, answer texts double-escaped against injection. The numbers chat on the landing page now points to it whenever you type letters. Node-verified: capital → 99%, boiling point → fallback, unknown words → hint.
 
+### The whole website, one command (v0.8)
+
+`web/site.anaf` trains the QA brain and bakes a complete multi-page site into `docs/`:
+
+```bash
+anaf.exe web\site.anaf    # writes docs/index.html, ai.html, language.html,
+                          # chat.html + site.css, site.js
+```
+
+- **index.html** — splash/loading screen → a 5-slide onboarding deck (remembered via `localStorage`; skip/back/next/swipe/keyboard) → landing with the engine's live stats
+- **ai.html** — the AI page: real topology, activation, parameter count, final loss, vocabulary, brain size, how-it-works, and an honest "what Africa is not" box
+- **language.html** — rendered from the engine's own command registry + the real compile-time limits: the language documents itself, so the page cannot drift from the code
+- **chat.html** — AnnitaPlug-style live chat: bubbles, confidence bars, suggested questions, honest fallback — the trained word model baked into the page, no server, no login
+- **site.css / site.js** — the shared light/dark design system and runtime (theme, nav, splash, onboarding, chat)
+
+Chat semantics match the terminal `qa Africa` exactly (30% confidence floor, last-answer fallback, unknown-word hint) — verified in Node against the baked weights: capital → 99% monrovia, hello → 99%, flag → 95%, boiling point → honest fallback.
+
+### Africa writes its own language (v0.9)
+
+The engine's first generative step: a fixed 64-character alphabet (space, newline, a–z, 0–9, code punctuation), next-character training through the recurrent state, and seeded autoregressive sampling. Africa's homework is the repository's own `.anaf` source files.
+
+```bash
+anaf.exe africa\models\gen\gen.anaf    # trains, scores, generates, saves
+```
+
+Actual output (held-out text = the XOR training script):
+
+```text
+[africa] scored 933 positions: top-1 next-char accuracy 48.87% (uniform baseline 1.56%), mean MSE 0.648883
+[Africa] generating 240 characters (temperature=0.80, top_k=6, repeat_penalty=1.50, seed=42):
+ the ct lafrica africa ta the berstallongered
+    tortse the be the 0.0, 0.0, 1.
+, 0.0,00 1.
+, the ct the comblabonputs)st bade" s)
+  toris bain teons shab_tst bororot africa [anguts anputals bab_ts anaf -> gert 0.0, the cos sxersed
+```
+
+Look closely: the model has learned real `.anaf` shapes — `0.0, 0.0, 1.` (the XOR data rows), `africa [ ... -> ... ]` (topology brackets), `anaf ->`, quoted strings, digits and commas. It is **style, not semantics** — with MSE-on-one-hot training and a 48-neuron Elman layer, that is the honest ceiling of part 1; part 2 (softmax + cross-entropy head, GRU cells, validity-gated generation) is what turns dreaming into drafting.
+
+- **Sampling knobs:** `temperature` (sharpness), `top_k` (candidate cutoff), `repeat_penalty` (kills "the the the" collapse), `seed` (byte-identical reruns), `prompt="..."` (warm the state before sampling).
+- **Honest limits:** 64-character alphabet, case-folded; unknown characters fold to space; generated text is a style sample, not runnable code — until validity tooling (part 2) scores candidates with `train`/`predict` before showing them.
+- **Determinism:** same script + seed + brain → byte-identical output (CI runs the whole pipeline twice and diffs).
+
+### The judge arrives (v0.10)
+
+Part 2 of generation: a **softmax cross-entropy head** (`init Africa [64 -> H -> 64] ce`, brain format v4), **learning-rate decay**, a **static syntax judge**, and **validity-gated drafting**. The alphabet now includes the keyword letters `A` and `F`, so generated text can spell `Africa`.
+
+```bash
+anaf.exe africa\models\gen\gen.anaf    # trains (500 epochs), scores, generates, drafts twice, saves
+```
+
+Actual held-out numbers (the XOR training script as unseen text, 24-file corpus):
+
+```text
+[africa] scored 933 positions: top-1 next-char accuracy 53.16% (uniform baseline 1.56%), mean CE 1.732990 nats, perplexity 5.7 (uniform = 64)
+```
+
+The gate at work — `draft Africa` samples 4 candidate programs, judges every line statically, prints the best:
+
+```text
+[Africa] best candidate #0 (seed 3): 4/6 lines valid, 0/2 non-comment lines valid
+  1 BAD |  iris thery wo ctinpocoandelleth bona rie rochatwe rontwarno bor.cols Africa_qatoces octexiclute ...
+  2 ok  | //  rainguters fugerowhite po sels= satained angerest flord bexpontion ly tre rtayeroin Africa(qit ...
+  3 ok  | //  the woror trortmord.anaf -- monows/o non geronoult_t_comutethe tr=") otrontge frown Africa'qatoat ...
+  4 BAD | train
+[africa] honest note: not every code line parses yet -- the model is still learning syntax
+```
+
+At 53% next-char accuracy the drafts show real command shapes (`train`, `Africa(`, brackets, quoted paths) but don't parse end-to-end yet — and the judge says so plainly instead of pretending. That is the point of the gate: **the model proposes, the grammar disposes.** Comment-only spam can't win (candidates with code lines always outrank them). `judge` also audits your real scripts: CI runs it over every `.anaf` file in the repo and fails on a single invalid line.
+
 ## Quickstart
 
 ### 1. Build the `anaf` engine
@@ -188,13 +261,13 @@ speak p3
 save Africa "africa_xor.bin"
 ```
 
-## Language Reference (v0.3)
+## Language Reference (v0.8)
 
 One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md`](lang/docs/SPEC.md).
 
 | Command | Description |
 | :--- | :--- |
-| `init Africa [d0 -> ... -> dK] [sigmoid\|relu\|tanh]` | Allocates a multi-layer network (up to 4 hidden layers, 64 neurons each) in static memory. |
+| `init Africa [d0 -> ... -> dK] [sigmoid\|relu\|tanh] [ce]` | Allocates a multi-layer network (up to 4 hidden layers, 64 neurons each) in static memory; `ce` selects the softmax cross-entropy head for character models. |
 | `data <name> = [v1, v2, ...]` | Declares a flat tensor in static memory (max 4096 elements). |
 | `let <name> = <number or array>` | Same as `data`, for scalars or tensors. |
 | `train Africa(X, Y) epochs=N lr=F [stateful]` | Trains with real backpropagation (MSE loss); `stateful` treats rows as a sequence through the recurrent state. |
@@ -209,6 +282,12 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `load_vocab "<file>"` | Loads word/answer tables for `qa Africa` (word-level Q&A). |
 | `qa Africa` | Interactive word-level question answering with confidence + honest fallback. |
 | `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: chat or card playground, 4 themes + accent, responsive design; auto Q&A mode when a vocabulary is loaded. |
+| `export_site "<dir>" title="..."` | Generates a full multi-page static website into an existing folder: splash + onboarding + landing, AI + language info pages, and a live chat page (requires a trained brain + loaded vocabulary; fails closed without them). |
+| `train_chars "<corpus>" epochs=N lr=F` | Character-level next-char training (softmax CE head — `init Africa [64 -> H -> 64] ce`; fixed 64-char alphabet; max 32,768 chars; linear lr decay). |
+| `generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]` | Seeded autoregressive sampling: softmax log-probs → temperature → repeat penalty → top-k → xorshift32 pick. Deterministic per seed. |
+| `score_chars "<file>"` | Honest evaluation: top-1 next-char accuracy, mean CE (nats) and perplexity on a held-out file. |
+| `judge "<file>"` | Static syntax audit of a `.anaf` file: per-line verdicts + valid rate; never executes anything. |
+| `draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]` | Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line `ok`/`BAD` verdicts. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
@@ -229,9 +308,13 @@ anaf/
 │   │   ├── invalid_csv.anaf       # Must-fail: non-numeric CSV field
 │   │   ├── invalid_csv_cols.anaf  # Must-fail: "1junk" column count
 │   │   ├── invalid_activation.anaf# Must-fail: unknown activation keyword
+│   │   ├── invalid_site_export.anaf# Must-fail: export_site without a vocabulary
+│   │   ├── invalid_train_chars.anaf# Must-fail: train_chars on a non-char model
+│   │   ├── invalid_generate.anaf  # Must-fail: generate on a non-char model
+│   │   ├── invalid_ce_required.anaf# Must-fail: char commands need the `ce` head
 │   │   └── bad_data.csv           # Malformed CSV used by invalid_csv.anaf
 │   └── docs/
-│       └── SPEC.md                # Formal v0.3 Language Specification
+│       └── SPEC.md                # Formal v0.8 Language Specification
 ├── africa/                        # PROJECT 2: The Africa AI Engine (built with .anaf)
 │   ├── models/
 │   │   ├── xor/
@@ -248,10 +331,13 @@ anaf/
 │   │   │   └── sine_sequence.csv  # Demo fixture: cyclic sequence to learn
 │   │   ├── weather/
 │   │   │   └── predict_temp.anaf  # Real Monrovia weather: next-day temperature
-│   │   └── qa/
-│   │       └── qa.anaf            # Word-level Q&A over a curated knowledge base
+│   │   ├── qa/
+│   │   │   └── qa.anaf            # Word-level Q&A over a curated knowledge base
+│   │   └── gen/
+│   │       └── gen.anaf           # Character LM: trains, scores, generates (v0.9)
 │   ├── datasets/
 │   │   ├── SOURCES.md             # Every dataset: URL, retrieval date, license
+│   │   ├── anaf_corpus.txt        # Generated: all .anaf sources (char-LM homework)
 │   │   ├── iris.csv               # Fisher Iris (raw, with species label)
 │   │   ├── iris_onehot.csv        # Iris with one-hot-encoded targets
 │   │   ├── qa/                    # Generated: vocab + train CSV + held-out tests
@@ -259,16 +345,23 @@ anaf/
 │   └── docs/
 │       └── ARCHITECTURE.md        # Neural math & backpropagation spec
 ├── web/
-│   ├── landing.anaf               # Generates the landing page (trains + exports)
+│   ├── landing.anaf               # Generates the single-page landing (trains + exports)
 │   ├── iris.anaf                  # Generates the Iris demo page
-│   └── qa.anaf                    # Generates the word Q&A page
+│   ├── qa.anaf                    # Generates the word Q&A page
+│   └── site.anaf                  # Generates the FULL website (splash + onboarding + info + chat)
 ├── docs/
-│   ├── index.html                 # Generated landing page (GitHub Pages artifact)
-│   ├── iris.html                  # Generated Iris demo page
-│   └── qa.html                    # Generated word Q&A page
+│   ├── index.html                 # Generated website home: splash + onboarding + landing
+│   ├── ai.html                    # Generated AI information page (live engine stats)
+│   ├── language.html              # Generated language page (from the command registry)
+│   ├── chat.html                  # Generated live chat page (QA brain baked in)
+│   ├── site.css                   # Shared design system (light/dark, responsive)
+│   ├── site.js                    # Shared runtime (theme, nav, splash, onboarding, chat)
+│   ├── iris.html                  # Generated Iris demo page (classic)
+│   └── qa.html                    # Generated word Q&A page (classic)
 ├── tools/
 │   ├── fetch_data.ps1             # Public dataset pipeline (fetch / clean / normalize)
 │   ├── build_qa_dataset.ps1       # Builds the word Q&A knowledge base
+│   ├── build_corpus.ps1           # Builds the .anaf char-LM corpus (LF, no BOM, capped)
 │   └── test_qa.ps1                # Honest held-out QA evaluation
 ├── .gitignore
 ├── CHANGELOG.md
@@ -289,12 +382,15 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 6. Streams the interpreter's own source through the recurrent state and **asserts the loss beats the uniform-byte baseline**
 7. Exports the landing chat page and the Iris demo page, **asserting the conversation UI, recurrent-weight export, theme cycle, and labels are present**
 8. Exports the word Q&A page and **asserts the embedded vocabulary, answers, and question UI**
-9. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
-10. Runs a piped `chat Africa` conversation and **asserts Africa responds**
-11. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
-12. Verifies the saved brain loads and answers correctly in a fresh process
-13. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
-14. Corrupts a brain file two ways (flipped weight bytes, appended garbage) and **asserts both are rejected**
+9. Exports the full website (v0.8) and **asserts the splash, onboarding deck, chat data block, self-documenting language page, and JS syntax** (`node --check`)
+10. Trains on real Monrovia weather data and **asserts the loss beats the mean-prediction baseline**
+11. Runs a piped `chat Africa` conversation and **asserts Africa responds**
+12. Runs a live `qa Africa` session and **asserts factual answers plus the honest fallback**
+13. Verifies the saved brain loads and answers correctly in a fresh process
+14. Confirms malformed scripts, tensors, CSVs, activations, and export options are rejected safely with exit code 1
+15. Corrupts a brain file two ways (flipped weight bytes, appended garbage) and **asserts both are rejected**
+16. Trains the character LM on the committed `.anaf` corpus and **asserts held-out next-char accuracy beats the 45% floor**, then runs the whole pipeline (train + generate + draft) twice and **asserts byte-identical output**
+17. Runs `judge` over every real `.anaf` script in the repo and **asserts zero invalid lines** (the static syntax gate)
 
 ## Branch Model
 
@@ -311,9 +407,12 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.5 (part 1)** — `chat Africa` conversational I/O with recurrent memory (terminal + **in-browser chat interface**); design system in the language (4 themes, accent colors, layouts, responsive CSS, labeled inputs/outputs); real-data pipeline (Monrovia weather via Open-Meteo + Liberia indicators via World Bank, normalized, license-documented).
 - [x] **v0.6** — Word-level question answering: `load_vocab` + `qa Africa` neural retrieval over a curated Liberia/Africa knowledge base, confidence-floor honest fallback, held-out-tested generalization (10/10); dataset builder + evaluator tooling.
 - [x] **v0.7** — Web Q&A mode: `export_web` detects a loaded vocabulary and exports a word-answering chat page (`docs/qa.html`); the numbers chat hints to it on letters; answer texts are double-escaped (JS literal + runtime HTML).
-- [ ] **v0.8** — Generation, the right way: words → sentences → your own small language model. An embedding layer lands first (one-hot tensors inflate ~35× — the 4096-element cap fits only ~117 characters), then a character-level model + sampling for open-ended answers; GRU-style cells; mini-batching and learning-rate decay.
-- [ ] **v0.6** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
-- [ ] **v0.7** — Self-hosting: rewrite the interpreter in annita_africa itself.
+- [x] **v0.8** — `export_site`: the language builds the whole website — splash + onboarding deck, AI + language info pages (self-described from the engine's real state and command registry), and an AnnitaPlug-style live chat page with the trained word model baked in; shared light/dark design system + runtime; fail-closed preconditions; CI gate.
+- [x] **v0.9 (part 1)** — Generation, the first pen: `train_chars` + `generate Africa` + `score_chars` over a fixed 64-character alphabet; trained on the repo's own `.anaf` source; held-out top-1 next-char accuracy ~49% (uniform baseline 1.6%); seeded deterministic sampling with temperature, top-k and repetition penalty; CI accuracy floor + byte-identical determinism diff.
+- [x] **v0.10** — Generation, the right way (shipped v0.9 part 2): softmax + cross-entropy head (`init ... ce`, brain format v4), linear lr decay, the static syntax `judge`, and validity-gated `draft Africa` (best-of-K candidates, per-line verdicts, comment-spam-proof ranking). Held-out top-1 **53.16%**, perplexity **5.7** (uniform = 64) on the 24-file corpus; CI judge gate over every real script.
+- [ ] **v0.11** — GRU-style cells, embedding layer (one-hot tensors inflate ~35× — the 4096-element cap fits only ~117 characters), mini-batching; bigger static limits; drafts that are *executed* in a sandboxed pass before being shown.
+- [ ] **v0.12** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
+- [ ] **v0.13** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
 ## Contributing
 

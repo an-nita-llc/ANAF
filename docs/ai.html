@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Africa · The AI</title>
+<meta name="description" content="Africa -- a tiny neural network built from scratch in C, answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=localStorage.getItem('anaf-site-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name">Africa</span></a>
+<nav class="nav-links" id="navLinks" aria-label="Main">
+<a href="index.html">Home</a>
+<a href="ai.html" aria-current="page" class="active">The AI</a>
+<a href="language.html">The Language</a>
+<a href="chat.html" class="nav-cta">Talk to Africa</a>
+</nav>
+<button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">&#9788;</button>
+<button class="icon-btn nav-toggle" id="navToggle" type="button" aria-label="Menu" aria-expanded="false">&#9776;</button>
+</div></header>
+<div class="wrap">
+<main>
+<section class="hero">
+<p class="kicker">The AI</p>
+<h1>Africa</h1>
+<p class="lede">A tiny neural network built from scratch -- it answers questions in words, entirely in your browser. No cloud, no login, no frameworks.</p>
+</section>
+<section class="sect">
+<p class="kicker">No marketing numbers</p>
+<h2>The brain, right now.</h2>
+<p class="lede">Every value below was read from the engine at export time. This page is generated from the same truth the code runs on.</p>
+<div class="stats">
+<div class="stat"><span class="stat-k">Topology</span><span class="stat-v"><small>[</small>62->48->14<small>]</small></span></div>
+<div class="stat"><span class="stat-k">Activation</span><span class="stat-v">sigmoid</span></div>
+<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">6014</span></div>
+<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000179</span></div>
+<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">62 <small>words</small></span></div>
+<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">14</span></div>
+<div class="stat"><span class="stat-k">Brain file</span><span class="stat-v">199728 <small>bytes</small></span></div>
+<div class="stat"><span class="stat-k">Memory</span><span class="stat-v"><small>static arena, O(1) RAM</small></span></div>
+</div>
+</section>
+<section class="sect">
+<p class="kicker">Train &middot; bake &middot; run</p>
+<h2>How it works.</h2>
+<div class="steps">
+<div class="step"><div class="step-n">1</div><h3>Train</h3><p>Real backpropagation over a curated knowledge base, in a single C file with static memory. Deterministic: the same script trains the same brain everywhere.</p></div>
+<div class="step"><div class="step-n">2</div><h3>Bake</h3><p>The trained weights are serialized into the page as plain numbers &mdash; no binary blobs, no external model files, no server calls.</p></div>
+<div class="step"><div class="step-n">3</div><h3>Run</h3><p>A tiny generated forward pass runs in the visitor's browser. Your question is tokenized into a bag of known words, scored against every answer, and returned with its confidence.</p></div>
+</div>
+</section>
+<section class="sect">
+<p class="kicker">Capabilities</p>
+<h2>What Africa can do.</h2>
+<div class="grid-3">
+<div class="card"><span class="chip-tone t-ok">Words</span><h3>Question answering</h3><p>Answers from its trained knowledge base with a confidence bar on every reply and an honest refusal below the 30% floor.</p></div>
+<div class="card"><span class="chip-tone t-info">Numbers</span><h3>Memory chat &amp; classification</h3><p>A recurrent state carries conversation memory across turns, and the same engine classifies real datasets like Iris flowers.</p></div>
+<div class="card"><span class="chip-tone t-brand">Scale-free</span><h3>Streaming</h3><p>Streams files of any length through a fixed-size recurrent state in constant RAM &mdash; a million steps in seconds on a phone.</p></div>
+</div>
+</section>
+<section class="sect">
+<div class="honesty">
+<h2>What Africa is not.</h2>
+<ul>
+<li><strong>Not a large language model.</strong> It is a small, transparent neural network &mdash; kilobytes, not gigabytes.</li>
+<li><strong>Not connected.</strong> It has no internet access; it answers only from the knowledge base it was trained on.</li>
+<li><strong>Not a guesser.</strong> Questions below the confidence floor get an honest &ldquo;I do not know&rdquo; instead of a hallucination.</li>
+<li><strong>Not boundless.</strong> Static memory limits (64 neurons per layer, 16 answers) are compile-time facts, enforced everywhere.</li>
+</ul>
+</div>
+</section>
+<div class="cta-row">
+<a class="btn btn-primary" href="chat.html">Talk to Africa</a>
+<a class="btn btn-ghost" href="language.html">Read the language</a>
+</div>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

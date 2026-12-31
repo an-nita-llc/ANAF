@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.7"
+#define ANAF_VERSION "0.10"
 
 /* ---- Static arena limits (memory is fixed at compile time) ---- */
 #define MAX_VARS      64      /* named variables                  */
@@ -53,7 +53,7 @@
 
 /* ---- Brain file format (versioned, magic-prefixed) ---- */
 #define BRAIN_MAGIC   0x414E4146u   /* "ANAF" */
-#define BRAIN_VERSION 3
+#define BRAIN_VERSION 4
 
 typedef enum { ACT_SIGMOID = 0, ACT_RELU = 1, ACT_TANH = 2 } Activation;
 
@@ -76,6 +76,8 @@ typedef struct {
     int version;
     int initialized;
     int activation;                 /* Activation enum */
+    int ce_head;                    /* v4: 1 = softmax output + cross-entropy
+                                     * (character models); 0 = sigmoid/MSE  */
     int n_dims;                     /* topology size, e.g. 3 for [2 -> 4 -> 1] */
     int dims[MAX_TRANS + 1];        /* dims[0] = inputs ... dims[n_dims-1] = outputs */
     double w[MAX_TRANS][MAX_DIM][MAX_DIM];  /* w[t][from][to] */
@@ -274,9 +276,29 @@ static void forward(const double* input, double act_buf[MAX_TRANS + 1][MAX_DIM],
                 for (int p = 0; p < africa.dims[1]; p++)
                     sum += africa.state[p] * africa.w_hh[p][j];
 
-            act_buf[t + 1][j] = is_output ? sigmoid(sum)
-                                          : act_apply((Activation)africa.activation, sum);
+            act_buf[t + 1][j] = is_output
+                ? (africa.ce_head ? sum : sigmoid(sum))
+                : act_apply((Activation)africa.activation, sum);
         }
+    }
+
+    /* CE head: raw output sums are logits -- softmax them in place
+     * (max-subtracted for stability) so the output layer becomes a
+     * probability distribution over the alphabet. */
+    if (africa.ce_head) {
+        int n_out = africa.dims[africa.n_dims - 1];
+        double* out = act_buf[africa.n_dims - 1];
+        double mx = out[0];
+        for (int j = 1; j < n_out; j++)
+            if (out[j] > mx) mx = out[j];
+        double sum = 0.0;
+        for (int j = 0; j < n_out; j++) {
+            out[j] = exp(out[j] - mx);
+            sum += out[j];
+        }
+        if (sum > 0.0)
+            for (int j = 0; j < n_out; j++)
+                out[j] /= sum;
     }
 }
 
@@ -294,12 +316,29 @@ static double train_step(const double* x, const double* target,
     forward(x, act_buf, stateful);
     const double* pred = act_buf[n_trans];
 
-    /* Output-layer deltas: err * sigmoid'(y) */
+    /* Output-layer deltas. Sigmoid head: err * sigmoid'(y) (MSE).
+     * CE head (softmax): dL/dz = p - t with loss -log(p_target) -- the
+     * cross-entropy gradient that does NOT saturate on confident wrongs,
+     * which is exactly where MSE-on-one-hot stalls. */
     double loss = 0.0;
-    for (int o = 0; o < africa.dims[n_trans]; o++) {
-        double err = target[o] - pred[o];
-        loss += err * err;
-        delta[n_trans][o] = err * pred[o] * (1.0 - pred[o]);
+    if (africa.ce_head) {
+        double p_t = 0.0;
+        for (int o = 0; o < africa.dims[n_trans]; o++) {
+            /* The update rule adds lr * delta * x, so delta must be the
+             * NEGATIVE loss gradient: (t - p). (Writing (p - t) here is
+             * gradient ascent -- it diverges to a single character and
+             * pins the loss at -log(eps). The epoch-loss printout is
+             * the early-warning gate that caught exactly this.) */
+            delta[n_trans][o] = target[o] - pred[o];
+            if (target[o] > 0.5) p_t = pred[o];
+        }
+        loss = -log(p_t + 1e-12);
+    } else {
+        for (int o = 0; o < africa.dims[n_trans]; o++) {
+            double err = target[o] - pred[o];
+            loss += err * err;
+            delta[n_trans][o] = err * pred[o] * (1.0 - pred[o]);
+        }
     }
 
     /* Backpropagate through hidden layers (chain rule).
@@ -348,7 +387,8 @@ static double train_step(const double* x, const double* target,
     return loss;
 }
 
-static void init_africa(const int* dims, int n_dims, Activation act, int line_num) {
+static void init_africa(const int* dims, int n_dims, Activation act, int ce,
+                        int line_num) {
     if (n_dims < 2 || n_dims > MAX_TRANS + 1)
         fail(line_num, "topology needs 2 to 6 dimensions (e.g. [2 -> 4 -> 1])");
     for (int i = 0; i < n_dims; i++)
@@ -363,6 +403,7 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
     africa.version = BRAIN_VERSION;
     africa.initialized = 1;
     africa.activation = (int)act;
+    africa.ce_head = ce;
     africa.n_dims  = n_dims;
     for (int i = 0; i < n_dims; i++)
         africa.dims[i] = dims[i];
@@ -397,7 +438,9 @@ static void init_africa(const int* dims, int n_dims, Activation act, int line_nu
     printf("[Africa] initialized [");
     for (int i = 0; i < n_dims; i++)
         printf("%d%s", dims[i], (i < n_dims - 1) ? " -> " : "");
-    printf("] (%s%s)\n", act_name(act), n_dims >= 3 ? ", recurrent state ready" : "");
+    printf("] (%s%s%s)\n", act_name(act),
+           n_dims >= 3 ? ", recurrent state ready" : "",
+           ce ? ", softmax CE head" : "");
 }
 
 static void train_africa(TensorVar* X, TensorVar* Y, int epochs, double lr,
@@ -1370,6 +1413,2415 @@ static void export_web_cmd(char* line, int line_num) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Command registry (v0.8)                                             */
+/*                                                                      */
+/*  The language documents itself: export_site renders this table into  */
+/*  the generated language page, so the website can never drift from    */
+/*  the engine's real command set. Add a command here and the site      */
+/*  learns about it automatically.                                      */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    const char* name;
+    const char* syntax;
+    const char* desc;
+} AnafCommand;
+
+static const AnafCommand COMMAND_TABLE[] = {
+    { "init", "init Africa [in -> h1 -> ... -> out] [sigmoid|relu|tanh] [ce]",
+      "Allocates a multi-layer network with deterministic random weights (up to 4 hidden layers, 64 neurons each); ce selects the softmax cross-entropy head for character models." },
+    { "data", "data <name> = [v1, v2, ...]",
+      "Declares a flat tensor in static memory (max 4096 elements)." },
+    { "let", "let <name> = <number or array>",
+      "Exact synonym of data; binds a scalar or tensor to a name." },
+    { "train", "train Africa(X, Y) epochs=N lr=F [stateful]",
+      "Trains with real backpropagation (MSE loss); stateful treats rows as a sequence through the recurrent state." },
+    { "predict", "predict Africa([v1, ...]) -> out [stateful]",
+      "Runs a forward pass; stateful uses and advances the recurrent memory." },
+    { "speak", "speak <var> [max=N]",
+      "Prints a scalar or tensor; max=N caps the output budget." },
+    { "stream", "stream Africa <file> [steps=N] [lr=F] [learn]",
+      "Streams a file through the recurrent state in O(1) RAM; learn trains next-step prediction." },
+    { "reset", "reset Africa",
+      "Zeros the recurrent state." },
+    { "save", "save Africa <file>",
+      "Serializes the brain (versioned ANAF format with magic header and integrity checks)." },
+    { "load", "load Africa <file>",
+      "Loads and validates a brain file: magic, version, dimensions, contiguous ids, finite weights." },
+    { "load_csv", "load_csv <X>, <Y> <file> <n>",
+      "Loads a numeric CSV: first n columns to X, the rest to Y; header row auto-detected; strict validation." },
+    { "chat", "chat Africa",
+      "Interactive terminal conversation; the recurrent state carries memory across turns." },
+    { "load_vocab", "load_vocab <file>",
+      "Loads the word/answer tables used by qa Africa." },
+    { "qa", "qa Africa",
+      "Interactive word-level question answering with a confidence floor and an honest fallback." },
+    { "export_web", "export_web <file> title=... [tagline=...] [theme=...] [layout=...]",
+      "Bakes the trained brain into one static HTML page: card or chat playground, themes, labels." },
+    { "export_site", "export_site <dir> title=... [tagline=...] [link=...] [link_text=...]",
+      "Generates a full multi-page static website: splash, onboarding, AI and language info pages, and a live chat page." },
+    { "train_chars", "train_chars <corpus> epochs=N lr=F",
+      "Character-level next-char training over a text corpus (fixed 64-char alphabet, CE head, linear lr decay; max 32768 chars)." },
+    { "generate", "generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]",
+      "Seeded autoregressive sampling over the fixed alphabet; deterministic per seed." },
+    { "score_chars", "score_chars <file>",
+      "Honest evaluation: top-1 next-char accuracy, mean cross-entropy and perplexity on a held-out file." },
+    { "judge", "judge <file>",
+      "Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything." },
+    { "draft", "draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]",
+      "Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts." },
+};
+
+#define COMMAND_COUNT ((int)(sizeof(COMMAND_TABLE) / sizeof(COMMAND_TABLE[0])))
+
+/* ------------------------------------------------------------------ */
+/*  Site export (v0.8): export_site                                    */
+/*                                                                      */
+/*  One script trains Africa, then bakes a complete multi-page website  */
+/*  into a folder: index.html (splash + onboarding + landing),          */
+/*  ai.html (the AI, described from the engine's real state),           */
+/*  language.html (rendered from the command registry above and the     */
+/*  real compile-time limits), chat.html (AnnitaPlug-style live QA      */
+/*  chat), plus shared site.css / site.js.                              */
+/*                                                                      */
+/*  Security: same model as export_web -- every script-supplied string  */
+/*  is length-checked (copy_field) and HTML-escaped (html_escape);      */
+/*  answers pass js_escape; only numbers reach the generated JS; the    */
+/*  folder must already exist (no spawning, no dynamic allocation).     */
+/* ------------------------------------------------------------------ */
+
+/* Branding shared by every generated page. Raw fields are length-checked
+ * copies of the script options; *_esc are the prepared HTML-escaped forms
+ * so pages never escape twice. */
+typedef struct {
+    char title[256];
+    char tagline[512];
+    char link[256];
+    char link_text[128];
+    char title_esc[256];
+    char tagline_esc[512];
+    char link_esc[256];
+    char link_text_esc[128];
+} SiteBranding;
+
+static void site_prepare_branding(SiteBranding* b) {
+    html_escape(b->title, b->title_esc, (int)sizeof(b->title_esc));
+    html_escape(b->tagline, b->tagline_esc, (int)sizeof(b->tagline_esc));
+    html_escape(b->link, b->link_esc, (int)sizeof(b->link_esc));
+    html_escape(b->link_text, b->link_text_esc, (int)sizeof(b->link_text_esc));
+}
+
+/* Topology display string, e.g. "62 -> 48 -> 14". Same bounded pattern as
+ * export_web: dims are validated <= 64 and n_dims <= 6, so the content is
+ * at most ~22 characters inside a 64-byte buffer. */
+static void site_topo(char dst[64]) {
+    int to = 0;
+    for (int i = 0; i < africa.n_dims && to < 60; i++) {
+        if (i > 0) { dst[to++] = '-'; dst[to++] = '>'; }
+        to += sprintf(dst + to, "%d", africa.dims[i]);
+    }
+    dst[to] = '\0';
+}
+
+/* Logical parameter count: feed-forward weights + biases + the recurrent
+ * hidden-to-hidden matrix (the conversation's memory). */
+static long site_params(void) {
+    long n = 0;
+    int nt = africa.n_dims - 1;
+    for (int t = 0; t < nt; t++) {
+        n += (long)africa.dims[t] * (long)africa.dims[t + 1];
+        n += (long)africa.dims[t + 1];
+    }
+    if (nt >= 1)
+        n += (long)africa.dims[1] * (long)africa.dims[1];
+    return n;
+}
+
+/* Open one output file inside <dir>. The folder must already exist --
+ * the engine never creates directories or spawns processes. */
+static FILE* site_open(const char* dir, const char* fname, int line_num) {
+    char path[320];
+    snprintf(path, sizeof(path), "%s/%s", dir, fname);
+    FILE* f = fopen(path, "w");
+    if (f == NULL) {
+        char msg[384];
+        snprintf(msg, sizeof(msg),
+                 "could not open '%s' for writing (does the folder '%s' exist?)",
+                 path, dir);
+        fail(line_num, msg);
+    }
+    return f;
+}
+
+/* Shared <head>: title, meta, stylesheet, and a pre-paint theme restore
+ * (no flash of the wrong theme). */
+static void site_emit_head(FILE* f, const SiteBranding* b, const char* page_suffix) {
+    char t[320];
+    snprintf(t, sizeof(t), "%s \xc2\xb7 %s", b->title_esc, page_suffix);
+    fprintf(f,
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\" data-theme=\"light\">\n"
+        "<head>\n"
+        "<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        "<title>%s</title>\n"
+        "<meta name=\"description\" content=\"Africa -- a tiny neural network built from scratch in C, "
+        "answering questions in words entirely in your browser. Zero dependencies, zero cloud, no login.\">\n"
+        "<link rel=\"stylesheet\" href=\"site.css\">\n"
+        "<script>try{var t=localStorage.getItem('anaf-site-theme');"
+        "if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>\n"
+        "</head>\n",
+        t);
+}
+
+/* One nav link; href/label are internal constants, active/cta are flags. */
+static void site_nav_link(FILE* f, const char* href, const char* label,
+                          int active, int cta) {
+    fprintf(f, "<a href=\"%s\"", href);
+    if (active) fputs(" aria-current=\"page\"", f);
+    if (cta) fputs(" class=\"nav-cta\"", f);
+    else if (active) fputs(" class=\"active\"", f);
+    fprintf(f, ">%s</a>\n", label);
+}
+
+static void site_emit_nav(FILE* f, const SiteBranding* b, const char* active) {
+    fputs("<body>\n<header class=\"nav\"><div class=\"nav-in\">\n"
+          "<a class=\"brand\" href=\"index.html\"><span class=\"brand-mark\" aria-hidden=\"true\">A</span>"
+          "<span class=\"brand-name\">", f);
+    fputs(b->title_esc, f);
+    fputs("</span></a>\n<nav class=\"nav-links\" id=\"navLinks\" aria-label=\"Main\">\n", f);
+    site_nav_link(f, "index.html", "Home", strcmp(active, "home") == 0, 0);
+    site_nav_link(f, "ai.html", "The AI", strcmp(active, "ai") == 0, 0);
+    site_nav_link(f, "language.html", "The Language", strcmp(active, "lang") == 0, 0);
+    site_nav_link(f, "chat.html", "Talk to Africa", strcmp(active, "chat") == 0, 1);
+    fputs("</nav>\n"
+          "<button class=\"icon-btn\" id=\"themeToggle\" type=\"button\" aria-label=\"Switch theme\" "
+          "title=\"Switch theme\">&#9788;</button>\n"
+          "<button class=\"icon-btn nav-toggle\" id=\"navToggle\" type=\"button\" aria-label=\"Menu\" "
+          "aria-expanded=\"false\">&#9776;</button>\n"
+          "</div></header>\n", f);
+}
+
+/* Shared design system: AnnitaPlug-style tokens (navy #0F4C81 primary,
+ * light #f8fafc / dark #020617 surfaces), sticky nav, cards, tone chips,
+ * splash, onboarding deck, chat shell, tables, responsive + reduced
+ * motion. Pure CSS, no fonts or assets fetched -- zero dependencies. */
+static void site_emit_css(FILE* f) {
+    fputs(
+":root{\n"
+"  --bg:#f8fafc;--surface:#ffffff;--surface-soft:rgba(255,255,255,.88);\n"
+"  --text:#0f172a;--muted:#475569;--border:rgba(15,23,42,.12);\n"
+"  --muted-surface:rgba(15,23,42,.06);\n"
+"  --accent:#0F4C81;--accent-2:#1e6fff;--accent-fg:#ffffff;\n"
+"  --ok:#059669;--info:#0284c7;--warn:#b45309;--danger:#e11d48;\n"
+"  --ok-bg:rgba(16,185,129,.12);--info-bg:rgba(14,165,233,.12);--warn-bg:rgba(245,158,11,.14);\n"
+"  --shadow:0 10px 30px rgba(15,23,42,.08);--radius:16px;\n"
+"}\n"
+"[data-theme='dark']{\n"
+"  --bg:#020617;--surface:#0f172a;--surface-soft:rgba(15,23,42,.92);\n"
+"  --text:#e2e8f0;--muted:#94a3b8;--border:rgba(255,255,255,.08);\n"
+"  --muted-surface:rgba(148,163,184,.12);\n"
+"  --accent:#4d8ef7;--accent-2:#7db2ff;--accent-fg:#071a30;\n"
+"  --ok:#34d399;--info:#38bdf8;--warn:#fbbf24;--danger:#fb7185;\n"
+"  --ok-bg:rgba(52,211,153,.14);--info-bg:rgba(56,189,248,.14);--warn-bg:rgba(251,191,36,.14);\n"
+"  --shadow:0 10px 30px rgba(0,0,0,.45);\n"
+"}\n"
+"*{box-sizing:border-box}\n"
+"[hidden]{display:none!important}\n"
+"html{scroll-behavior:smooth}\n"
+"body{margin:0;background:var(--bg);color:var(--text);\n"
+"  font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;\n"
+"  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}\n"
+"a{color:var(--accent-2)}\n"
+":focus-visible{outline:2px solid var(--accent-2);outline-offset:2px;border-radius:6px}\n"
+"code,kbd,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace}\n"
+"code{font-size:.85em;background:var(--muted-surface);border:1px solid var(--border);border-radius:6px;padding:1px 6px}\n"
+"\n"
+"/* ---- nav ---- */\n"
+".nav{position:sticky;top:0;z-index:30;background:var(--surface-soft);\n"
+"  backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}\n"
+".nav-in{max-width:960px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px}\n"
+".brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:800;margin-right:auto}\n"
+".brand-mark{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;\n"
+"  background:linear-gradient(135deg,#0F4C81,#1e6fff);color:#fff;font-size:1rem;font-weight:800}\n"
+/* Hamburger-first navigation: the links live in a drop panel at every
+ * screen size (app-style drawer), opened by the always-visible toggle. */
+".nav-links{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;\n"
+"  gap:2px;padding:10px 16px 14px;background:var(--surface);border-bottom:1px solid var(--border);\n"
+"  box-shadow:var(--shadow)}\n"
+".nav.nav-open .nav-links{display:flex}\n"
+".nav-links a{text-decoration:none;color:var(--muted);font-size:.95rem;font-weight:600;\n"
+"  padding:12px;border-radius:10px;transition:color .15s,background .15s}\n"
+".nav-links a:hover{color:var(--text);background:var(--muted-surface)}\n"
+".nav-links a.active{color:var(--accent);background:var(--muted-surface)}\n"
+".nav-links a.nav-cta{background:var(--accent);color:var(--accent-fg);border-radius:12px;padding:12px;\n"
+"  text-align:center;margin-top:6px}\n"
+".nav-links a.nav-cta:hover{filter:brightness(1.1);background:var(--accent)}\n"
+".icon-btn{display:flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;\n"
+"  border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;\n"
+"  font-size:1.05rem;cursor:pointer;transition:background .15s}\n"
+".icon-btn:hover{background:var(--muted-surface)}\n"
+".nav-toggle{display:flex}\n"
+"\n"
+"/* ---- layout ---- */\n"
+".wrap{max-width:960px;margin:0 auto;padding:0 20px}\n"
+"main{padding-bottom:20px}\n"
+".sect{margin:52px 0}\n"
+".kicker{color:var(--accent-2);font-size:.75rem;font-weight:800;letter-spacing:.14em;\n"
+"  text-transform:uppercase;margin:0 0 6px}\n"
+"h1{font-size:2.7rem;line-height:1.12;margin:0 0 12px;font-weight:800;letter-spacing:-.02em;\n"
+"  background:linear-gradient(92deg,var(--accent),var(--accent-2));\n"
+"  -webkit-background-clip:text;background-clip:text;color:transparent}\n"
+"h2{font-size:1.45rem;font-weight:800;margin:0 0 10px;letter-spacing:-.01em}\n"
+"h3{font-size:1.05rem;font-weight:700;margin:10px 0 6px}\n"
+".lede{color:var(--muted);font-size:1.13rem;max-width:640px;margin:0 0 22px}\n"
+".hero{padding:56px 0 8px}\n"
+"\n"
+"/* ---- buttons ---- */\n"
+".btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;\n"
+"  padding:10px 20px;border-radius:12px;border:1px solid transparent;font-size:.98rem;font-weight:700;\n"
+"  text-decoration:none;cursor:pointer;transition:transform .12s,filter .12s,background .15s}\n"
+".btn:hover{transform:translateY(-1px);filter:brightness(1.06)}\n"
+".btn-primary{background:var(--accent);color:var(--accent-fg)}\n"
+".btn-ghost{background:transparent;color:var(--text);border-color:var(--border)}\n"
+".btn-ghost:hover{background:var(--muted-surface)}\n"
+".btn-sm{min-height:38px;padding:7px 14px;font-size:.9rem}\n"
+".cta-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}\n"
+"\n"
+"/* ---- stat tiles (Datum pattern) ---- */\n"
+".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:22px 0}\n"
+".stat{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 14px;\n"
+"  box-shadow:var(--shadow)}\n"
+".stat-k{display:block;font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}\n"
+".stat-v{display:block;margin-top:3px;font-size:1.18rem;font-weight:700;font-variant-numeric:tabular-nums}\n"
+".stat-v small{font-size:.72rem;font-weight:600;color:var(--muted)}\n"
+"\n"
+"/* ---- cards + tone chips ---- */\n"
+".grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}\n"
+".card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);\n"
+"  padding:22px;box-shadow:var(--shadow)}\n"
+".card p{color:var(--muted);font-size:.95rem;margin:6px 0 0}\n"
+".chip-tone{display:inline-flex;align-items:center;gap:6px;border:1px solid;border-radius:999px;\n"
+"  padding:3px 11px;font-size:.72rem;font-weight:800;letter-spacing:.04em}\n"
+".t-ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-bg)}\n"
+".t-info{color:var(--info);background:var(--info-bg);border-color:var(--info-bg)}\n"
+".t-warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-bg)}\n"
+".t-brand{color:var(--accent);background:var(--muted-surface);border-color:var(--border)}\n"
+"\n"
+"/* ---- steps / honesty / code ---- */\n"
+".steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;counter-reset:step}\n"
+".step{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow)}\n"
+".step-n{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;\n"
+"  background:var(--accent);color:var(--accent-fg);font-weight:800;font-size:.9rem;margin-bottom:10px}\n"
+".step p{color:var(--muted);font-size:.93rem;margin:6px 0 0}\n"
+".honesty{background:var(--warn-bg);border:1px solid var(--warn);border-radius:var(--radius);padding:20px 22px}\n"
+".honesty h2{color:var(--warn)}\n"
+".honesty ul{margin:8px 0 0;padding-left:20px;color:var(--text)}\n"
+".honesty li{margin:5px 0;font-size:.95rem}\n"
+"pre.code{background:var(--surface-soft);border:1px solid var(--border);border-radius:12px;\n"
+"  padding:16px 18px;overflow-x:auto;font-size:.84rem;line-height:1.55;margin:12px 0}\n"
+"pre.code .cm{color:var(--muted)}\n"
+"\n"
+"/* ---- tables ---- */\n"
+".tbl{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);\n"
+"  border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);font-size:.92rem}\n"
+".tbl th{font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);\n"
+"  text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);background:var(--muted-surface)}\n"
+".tbl td{padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}\n"
+".tbl tr:last-child td{border-bottom:0}\n"
+".tbl td:first-child{white-space:nowrap}\n"
+"\n"
+"/* ---- splash ---- */\n"
+".splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;\n"
+"  justify-content:center;gap:16px;text-align:center;padding:24px;color:#fff;\n"
+"  background:radial-gradient(900px 480px at 50% -10%,rgba(30,111,255,.28),transparent),\n"
+"  linear-gradient(165deg,#0a2540,#020617 62%);transition:opacity .4s ease}\n"
+".splash.hide{opacity:0;pointer-events:none}\n"
+".splash-mark{position:relative;display:flex;align-items:center;justify-content:center;width:76px;height:76px;\n"
+"  border-radius:50%;background:linear-gradient(135deg,#1e6fff,#0F4C81);color:#fff;font-size:2rem;font-weight:800}\n"
+".splash-mark::after{content:'';position:absolute;inset:-9px;border-radius:50%;\n"
+"  border:2px solid rgba(125,178,255,.55);animation:pulse 1.6s ease-out infinite}\n"
+"@keyframes pulse{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.25);opacity:0}}\n"
+".splash-name{font-size:1.3rem;font-weight:800;letter-spacing:.22em;text-transform:uppercase}\n"
+".splash-bar{width:210px;height:4px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}\n"
+".splash-fill{width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,#1e6fff,#7db2ff);\n"
+"  animation:load 1.15s ease-in-out infinite}\n"
+"@keyframes load{0%{margin-left:-40%}100%{margin-left:100%}}\n"
+".splash-status{color:rgba(255,255,255,.78);font-size:.86rem;font-variant-numeric:tabular-nums}\n"
+".btn-splash{background:#fff;color:#0F4C81;border-radius:999px;min-width:150px}\n"
+"\n"
+"/* ---- onboarding deck ---- */\n"
+".onboard{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;\n"
+"  padding:20px;background:rgba(2,6,23,.58);backdrop-filter:blur(3px)}\n"
+".ob-card{position:relative;width:100%;max-width:540px;background:var(--surface);color:var(--text);\n"
+"  border:1px solid var(--border);border-radius:24px;padding:34px 30px 24px;box-shadow:0 24px 70px rgba(0,0,0,.4)}\n"
+".ob-skip{position:absolute;top:14px;right:16px;border:0;background:transparent;color:var(--muted);\n"
+"  font-size:.85rem;font-weight:600;cursor:pointer;padding:6px 8px;border-radius:8px}\n"
+".ob-skip:hover{background:var(--muted-surface);color:var(--text)}\n"
+".ob-slide{display:none;--tone:var(--accent)}\n"
+".ob-slide.active{display:block;animation:fadeup .28s ease}\n"
+".ob-slide.tone-brand{--tone:var(--accent)}\n"
+".ob-slide.tone-accent{--tone:var(--accent-2)}\n"
+".ob-slide.tone-surface{--tone:var(--muted)}\n"
+"@keyframes fadeup{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}\n"
+".ob-eyebrow{color:var(--tone);font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin:0}\n"
+".ob-title{font-size:1.65rem;font-weight:800;margin:8px 0 6px;letter-spacing:-.01em}\n"
+".ob-desc{color:var(--muted);margin:0;font-size:.98rem}\n"
+".ob-points{list-style:none;margin:16px 0 4px;padding:0}\n"
+".ob-points li{position:relative;padding-left:26px;margin:8px 0;font-size:.95rem;font-weight:500}\n"
+".ob-points li::before{content:'\\2713';position:absolute;left:0;top:0;color:var(--tone);font-weight:800}\n"
+".ob-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px}\n"
+".ob-dots{display:flex;gap:7px}\n"
+".ob-dot{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:var(--border);cursor:pointer;\n"
+"  transition:background .2s,transform .2s}\n"
+".ob-dot.on{background:var(--accent-2);transform:scale(1.25)}\n"
+"\n"
+"/* ---- chat app (AnnitaPlug-style) ---- */\n"
+".chat-main{max-width:760px;margin:0 auto;padding:26px 20px 10px}\n"
+".chat-app{display:flex;flex-direction:column;height:min(76vh,700px);background:var(--surface);\n"
+"  border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}\n"
+".chat-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border)}\n"
+".avatar{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;\n"
+"  background:linear-gradient(135deg,#0F4C81,#1e6fff);color:#fff;font-weight:800;font-size:1.15rem;flex-shrink:0}\n"
+".chat-title{font-weight:800;font-size:1.02rem;line-height:1.2}\n"
+".chat-status{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.8rem;margin-top:2px}\n"
+".chat-status .dot{width:8px;height:8px;border-radius:50%;background:#10b981;animation:pulse2 2s ease infinite}\n"
+"@keyframes pulse2{0%,100%{opacity:1}50%{opacity:.45}}\n"
+".chat-head .ghost{margin-left:auto}\n"
+".chat-log{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px}\n"
+".msg{max-width:84%;padding:11px 15px;border-radius:18px;font-size:.95rem;line-height:1.55;\n"
+"  white-space:pre-wrap;overflow-wrap:break-word;animation:pop .18s ease}\n"
+"@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}\n"
+".msg.ai{align-self:flex-start;background:var(--surface-soft);border:1px solid var(--border);\n"
+"  border-bottom-left-radius:6px}\n"
+".msg.user{align-self:flex-end;background:var(--accent);color:var(--accent-fg);\n"
+"  border-bottom-right-radius:6px;font-weight:500}\n"
+".msg.fallback{border-color:var(--warn);background:var(--warn-bg)}\n"
+".conf{display:flex;align-items:center;gap:9px;margin-top:10px;min-width:230px}\n"
+".conf-k{font-size:.64rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}\n"
+".conf-bar{flex:1;height:6px;border-radius:4px;background:var(--muted-surface);overflow:hidden}\n"
+".conf-fill{display:block;height:100%;border-radius:4px;transition:width .35s ease}\n"
+".conf-fill.t-ok{background:var(--ok)}.conf-fill.t-info{background:var(--info)}.conf-fill.t-warn{background:var(--warn)}\n"
+".conf-pct{font-size:.78rem;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}\n"
+".conf-note{margin-top:7px;font-size:.75rem;color:var(--warn);font-weight:600}\n"
+".typing .tdot{display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;\n"
+"  background:var(--muted);animation:blink 1.2s infinite}\n"
+".typing .tdot:nth-child(2){animation-delay:.2s}.typing .tdot:nth-child(3){animation-delay:.4s}\n"
+"@keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}\n"
+".chips{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px 0}\n"
+".chip{border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:999px;\n"
+"  padding:7px 14px;font-size:.83rem;font-weight:600;cursor:pointer;min-height:36px;\n"
+"  transition:color .15s,border-color .15s,background .15s}\n"
+".chip:hover{color:var(--accent);border-color:var(--accent);background:var(--muted-surface)}\n"
+".chat-input{display:flex;gap:10px;padding:14px 18px 18px}\n"
+".chat-input input{flex:1;min-width:0;min-height:46px;border-radius:999px;border:1px solid var(--border);\n"
+"  background:var(--bg);color:var(--text);padding:0 18px;font-size:1rem}\n"
+".chat-input input::placeholder{color:var(--muted)}\n"
+".send{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;\n"
+"  border:0;background:var(--accent);color:var(--accent-fg);font-size:1.05rem;cursor:pointer;\n"
+"  transition:transform .12s,filter .12s;flex-shrink:0}\n"
+".send:hover{transform:translateY(-1px);filter:brightness(1.12)}\n"
+".chat-trust{text-align:center;color:var(--muted);font-size:.8rem;padding:14px 20px 4px;margin:0}\n"
+"\n"
+"/* ---- demos strip ---- */\n"
+".demo-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}\n"
+".demo-row a.card{text-decoration:none;color:var(--text);transition:transform .12s,box-shadow .12s}\n"
+".demo-row a.card:hover{transform:translateY(-2px);box-shadow:0 14px 38px rgba(15,23,42,.14)}\n"
+"\n"
+"\n"
+"/* ---- responsive ---- */\n"
+"@media(max-width:680px){\n"
+"  h1{font-size:2.05rem}\n"
+"  .hero{padding:36px 0 4px}\n"
+"  .msg{max-width:92%}\n"
+"  .chat-app{height:80vh;border-radius:16px}\n"
+"  .ob-card{padding:28px 20px 20px}\n"
+"  .conf{min-width:0}\n"
+"}\n"
+"@media(prefers-reduced-motion:reduce){\n"
+"  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;\n"
+"    transition-duration:.01ms!important}\n"
+"  html{scroll-behavior:auto}\n"
+"}\n", f);
+}
+
+/* Shared runtime: theme toggle, mobile nav, splash dismissal, the
+ * onboarding deck, and the chat page's QA engine (tokenize -> multi-hot
+ * -> generated forward pass -> confidence bar / honest fallback).
+ * Mirrors the terminal qa Africa semantics exactly: 0.30 floor, the LAST
+ * vocabulary answer is the fallback, unknown words get the hint. */
+static void site_emit_js(FILE* f) {
+    fputs(
+"(function(){\n"
+"'use strict';\n"
+"var root=document.documentElement;\n"
+"var reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;\n"
+"\n"
+"/* ---- theme (persisted, restored pre-paint by the head script) ---- */\n"
+"function curTheme(){return root.getAttribute('data-theme')==='dark'?'dark':'light';}\n"
+"var tt=document.getElementById('themeToggle');\n"
+"if(tt)tt.addEventListener('click',function(){\n"
+"  var next=curTheme()==='dark'?'light':'dark';\n"
+"  root.setAttribute('data-theme',next);\n"
+"  try{localStorage.setItem('anaf-site-theme',next);}catch(e){}\n"
+"});\n"
+"\n"
+"/* ---- mobile nav ---- */\n"
+"var nav=document.querySelector('.nav');\n"
+"var nt=document.getElementById('navToggle');\n"
+"function closeNav(){if(nav)nav.classList.remove('nav-open');if(nt)nt.setAttribute('aria-expanded','false');}\n"
+"if(nav&&nt)nt.addEventListener('click',function(){\n"
+"  var open=nav.classList.toggle('nav-open');\n"
+"  nt.setAttribute('aria-expanded',open?'true':'false');\n"
+"});\n"
+"var navLinks=document.getElementById('navLinks');\n"
+"if(navLinks)navLinks.addEventListener('click',function(e){\n"
+"  if(e.target&&e.target.tagName==='A')closeNav();\n"
+"});\n"
+"\n"
+"/* ---- onboarding deck ---- */\n"
+"var ob=document.getElementById('onboard');\n"
+"var slides=ob?Array.prototype.slice.call(ob.querySelectorAll('.ob-slide')):[];\n"
+"var dots=ob?Array.prototype.slice.call(ob.querySelectorAll('.ob-dot')):[];\n"
+"var idx=0;\n"
+"function showSlide(i){\n"
+"  idx=Math.max(0,Math.min(i,slides.length-1));\n"
+"  slides.forEach(function(s,j){s.classList.toggle('active',j===idx);});\n"
+"  dots.forEach(function(d,j){d.classList.toggle('on',j===idx);d.setAttribute('aria-current',j===idx?'true':'false');});\n"
+"  var back=document.getElementById('obBack');\n"
+"  var next=document.getElementById('obNext');\n"
+"  if(back)back.style.visibility=idx===0?'hidden':'visible';\n"
+"  if(next)next.textContent=idx===slides.length-1?'Open the chat':'Next';\n"
+"}\n"
+"function finishOnboard(goChat){\n"
+"  if(ob)ob.setAttribute('hidden','');\n"
+"  try{localStorage.setItem('anaf-site-onboarded','1');}catch(e){}\n"
+"  if(goChat)window.location.href='chat.html';\n"
+"}\n"
+"function maybeOnboard(){\n"
+"  var seen=false;\n"
+"  try{seen=localStorage.getItem('anaf-site-onboarded')==='1';}catch(e){}\n"
+"  if(ob&&slides.length&&!seen){ob.removeAttribute('hidden');showSlide(0);}\n"
+"}\n"
+"var obBack=document.getElementById('obBack');\n"
+"var obNext=document.getElementById('obNext');\n"
+"var obSkip=document.getElementById('obSkip');\n"
+"if(obBack)obBack.addEventListener('click',function(){showSlide(idx-1);});\n"
+"if(obNext)obNext.addEventListener('click',function(){\n"
+"  if(idx===slides.length-1)finishOnboard(true);else showSlide(idx+1);\n"
+"});\n"
+"if(obSkip)obSkip.addEventListener('click',function(){finishOnboard(false);});\n"
+"dots.forEach(function(d,j){d.addEventListener('click',function(){showSlide(j);});});\n"
+"if(ob)ob.addEventListener('keydown',function(e){\n"
+"  if(e.key==='ArrowRight'){if(idx===slides.length-1)finishOnboard(true);else showSlide(idx+1);}\n"
+"  else if(e.key==='ArrowLeft')showSlide(idx-1);\n"
+"  else if(e.key==='Escape')finishOnboard(false);\n"
+"});\n"
+"var touchX=null;\n"
+"if(ob)ob.addEventListener('touchstart',function(e){touchX=e.changedTouches[0].clientX;},{passive:true});\n"
+"if(ob)ob.addEventListener('touchend',function(e){\n"
+"  if(touchX===null)return;\n"
+"  var dx=e.changedTouches[0].clientX-touchX;touchX=null;\n"
+"  if(dx<-40){if(idx===slides.length-1)finishOnboard(true);else showSlide(idx+1);}\n"
+"  else if(dx>40)showSlide(idx-1);\n"
+"},{passive:true});\n"
+"\n"
+"/* ---- splash ---- */\n"
+"var splash=document.getElementById('splash');\n"
+"var splashGone=false;\n"
+"function hideSplash(){\n"
+"  if(!splash||splashGone)return;\n"
+"  splashGone=true;\n"
+"  splash.classList.add('hide');\n"
+"  setTimeout(function(){splash.setAttribute('hidden','');maybeOnboard();},reduced?0:420);\n"
+"}\n"
+"var se=document.getElementById('splashEnter');\n"
+"if(se)se.addEventListener('click',hideSplash);\n"
+"if(splash)setTimeout(hideSplash,reduced?150:1250);\n"
+"if(!splash)maybeOnboard();\n"
+"\n"
+"/* ---- chat: QA over the baked brain ---- */\n"
+"var D=window.ANAF_CHAT;\n"
+"var log=document.getElementById('chatLog');\n"
+"if(D&&log){\n"
+"  function sigmoid(z){if(z<-45)return 0;if(z>45)return 1;return 1/(1+Math.exp(-z));}\n"
+"  function actF(z){return D.act==='relu'?(z>0?z:0):D.act==='tanh'?Math.tanh(z):sigmoid(z);}\n"
+"  function forward(x){\n"
+"    var a=x;\n"
+"    for(var t=0;t<D.w.length;t++){\n"
+"      var z=new Array(D.topo[t+1]);\n"
+"      for(var j=0;j<D.topo[t+1];j++){\n"
+"        var s=D.b[t][j];\n"
+"        for(var i=0;i<D.topo[t];i++)s+=a[i]*D.w[t][i][j];\n"
+"        z[j]=t===D.w.length-1?sigmoid(s):actF(s);\n"
+"      }\n"
+"      a=z;\n"
+"    }\n"
+"    return a;\n"
+"  }\n"
+"  function qaTokenize(text){\n"
+"    var low=text.toLowerCase(),ids=[],cur='';\n"
+"    function flush(){if(cur){var k=D.vocab.indexOf(cur);if(k>=0&&ids.indexOf(k)<0)ids.push(k);cur='';}}\n"
+"    for(var i=0;i<low.length;i++){\n"
+"      var c=low.charCodeAt(i);\n"
+"      if(c>=97&&c<=122)cur+=low[i];else flush();\n"
+"    }\n"
+"    flush();\n"
+"    return ids;\n"
+"  }\n"
+"  function escH(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}\n"
+"  function addMsg(who,html,cls){\n"
+"    var d=document.createElement('div');\n"
+"    d.className='msg '+who+(cls?' '+cls:'');\n"
+"    d.innerHTML=html;\n"
+"    log.appendChild(d);\n"
+"    log.scrollTop=log.scrollHeight;\n"
+"    return d;\n"
+"  }\n"
+"  function confBar(conf,fallback){\n"
+"    var pct=Math.round(conf*100);\n"
+"    var tone=fallback?'t-warn':conf>=0.8?'t-ok':conf>=0.5?'t-info':'t-warn';\n"
+"    var label=fallback?'below floor':'confidence';\n"
+"    return \"<div class='conf'><span class='conf-k'>\"+label+\"</span>\"+\n"
+"      \"<span class='conf-bar'><span class='conf-fill \"+tone+\"' style='width:\"+pct+\"%'></span></span>\"+\n"
+"      \"<span class='conf-pct'>\"+pct+\"%</span></div>\";\n"
+"  }\n"
+"  var typer=null;\n"
+"  function dropTyper(){if(typer){typer.remove();typer=null;}}\n"
+"  function respond(ids){\n"
+"    dropTyper();\n"
+"    if(ids.length===0){addMsg('ai',escH(D.hint));return;}\n"
+"    var x=new Array(D.topo[0]).fill(0);\n"
+"    for(var i=0;i<ids.length;i++)x[ids[i]]=1.0;\n"
+"    var y=forward(x);\n"
+"    var best=0,bv=-1;\n"
+"    for(var j=0;j<y.length;j++)if(y[j]>bv){bv=y[j];best=j;}\n"
+"    if(bv<D.floor){\n"
+"      addMsg('ai',escH(D.answers[D.answers.length-1])+confBar(bv,true)+\n"
+"        \"<div class='conf-note'>honest fallback \\u2014 no confident match in my knowledge base</div>\",'fallback');\n"
+"    }else{\n"
+"      addMsg('ai',escH(D.answers[best])+confBar(bv,false));\n"
+"    }\n"
+"  }\n"
+"  function ask(text){\n"
+"    text=text.trim();\n"
+"    if(!text)return;\n"
+"    addMsg('user',escH(text));\n"
+"    var ids=qaTokenize(text);\n"
+"    if(reduced){respond(ids);return;}\n"
+"    dropTyper();\n"
+"    typer=addMsg('ai',\"<span class='tdot'></span><span class='tdot'></span><span class='tdot'></span>\",'typing');\n"
+"    setTimeout(function(){respond(ids);},420);\n"
+"  }\n"
+"  var input=document.getElementById('chatInput');\n"
+"  var sendBtn=document.getElementById('sendBtn');\n"
+"  function submit(){if(!input)return;var v=input.value;input.value='';ask(v);input.focus();}\n"
+"  if(sendBtn)sendBtn.addEventListener('click',submit);\n"
+"  if(input)input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();submit();}});\n"
+"  var chips=document.getElementById('chips');\n"
+"  if(chips)chips.addEventListener('click',function(e){\n"
+"    var t=e.target;\n"
+"    while(t&&t!==chips&&!(t.className&&String(t.className).indexOf('chip')>=0))t=t.parentNode;\n"
+"    if(t&&t!==chips&&t.textContent)ask(t.textContent);\n"
+"  });\n"
+"  var ns=document.getElementById('newSession');\n"
+"  if(ns)ns.addEventListener('click',function(){\n"
+"    dropTyper();\n"
+"    log.innerHTML='';\n"
+"    addMsg('ai',escH(D.greeting));\n"
+"    if(input)input.focus();\n"
+"  });\n"
+"  addMsg('ai',escH(D.greeting));\n"
+"  if(input)input.focus();\n"
+"}\n"
+"})();\n", f);
+}
+
+/* index.html: splash (loading) -> OS-style onboarding deck -> landing.
+ * All stats are the engine's real state at export time (loss, params,
+ * vocabulary size) -- the page cannot claim numbers the brain does not
+ * have. Without JS the splash/onboarding hide and content shows. */
+static void site_emit_index(FILE* f, const SiteBranding* b) {
+    char topo[64];
+    site_topo(topo);
+    long params = site_params();
+
+    site_emit_head(f, b, "Home");
+    fputs("<noscript><style>.splash,.onboard{display:none!important}</style></noscript>\n", f);
+    site_emit_nav(f, b, "home");
+
+    /* ---- splash / loading ---- */
+    fputs("<div id=\"splash\" class=\"splash\">\n"
+          "<div class=\"splash-mark\" aria-hidden=\"true\">A</div>\n"
+          "<div class=\"splash-name\">annita_africa</div>\n"
+          "<div class=\"splash-bar\" aria-hidden=\"true\"><div class=\"splash-fill\"></div></div>\n", f);
+    fputs("<div class=\"splash-status\">brain trained live &middot; ", f);
+    fprintf(f, "%ld parameters", params);
+    fputs(" &middot; final loss ", f);
+    if (last_loss >= 0.0)
+        fprintf(f, "%.6f", last_loss);
+    else
+        fputs("n/a", f);
+    fputs("</div>\n"
+          "<button id=\"splashEnter\" class=\"btn btn-splash\" type=\"button\">Enter</button>\n"
+          "</div>\n", f);
+
+    /* ---- onboarding deck (OS-style slides) ---- */
+    fputs("<div id=\"onboard\" class=\"onboard\" hidden role=\"dialog\" aria-modal=\"true\" "
+          "aria-label=\"Welcome to Africa\">\n<div class=\"ob-card\">\n"
+          "<button id=\"obSkip\" class=\"ob-skip\" type=\"button\">Skip intro</button>\n", f);
+
+    fputs("<section class=\"ob-slide tone-brand active\">\n"
+          "<p class=\"ob-eyebrow\">Welcome</p>\n"
+          "<h2 class=\"ob-title\">Meet Africa.</h2>\n"
+          "<p class=\"ob-desc\">A tiny neural network built from scratch in C &mdash; "
+          "no cloud, no frameworks, no login.</p>\n"
+          "<ul class=\"ob-points\">\n"
+          "<li>Runs entirely in your browser</li>\n"
+          "<li>Zero dependencies, zero tracking</li>\n"
+          "<li>Every weight you can read</li>\n"
+          "</ul>\n</section>\n", f);
+
+    fputs("<section class=\"ob-slide tone-accent\">\n"
+          "<p class=\"ob-eyebrow\">The AI</p>\n"
+          "<h2 class=\"ob-title\">A real neural network.</h2>\n", f);
+    fprintf(f,
+          "<p class=\"ob-desc\">Trained with genuine backpropagation on a Liberia and "
+          "Africa knowledge base &mdash; %d words, %d answers.</p>\n",
+          vocab_n, vocab_ans_n);
+    fputs("<ul class=\"ob-points\">\n"
+          "<li>Word-level question answering</li>\n"
+          "<li>Honest 30% confidence floor</li>\n"
+          "<li>Says &ldquo;I do not know&rdquo; instead of guessing</li>\n"
+          "</ul>\n</section>\n", f);
+
+    fputs("<section class=\"ob-slide tone-surface\">\n"
+          "<p class=\"ob-eyebrow\">How it works</p>\n"
+          "<h2 class=\"ob-title\">Trained here. Runs with you.</h2>\n"
+          "<p class=\"ob-desc\">The trained weights are baked into this page as plain "
+          "numbers &mdash; a generated forward pass runs on your device.</p>\n"
+          "<ul class=\"ob-points\">\n"
+          "<li>Nothing is sent anywhere</li>\n"
+          "<li>Works offline once loaded</li>\n"
+          "<li>Source view shows the whole brain</li>\n"
+          "</ul>\n</section>\n", f);
+
+    fputs("<section class=\"ob-slide tone-brand\">\n"
+          "<p class=\"ob-eyebrow\">Radical honesty</p>\n"
+          "<h2 class=\"ob-title\">It admits what it does not know.</h2>\n"
+          "<p class=\"ob-desc\">Below the confidence floor Africa refuses instead of "
+          "guessing &mdash; transparency by design, not by accident.</p>\n"
+          "<ul class=\"ob-points\">\n"
+          "<li>No hallucinated answers</li>\n"
+          "<li>Confidence shown on every reply</li>\n"
+          "<li>Open source under GPLv3</li>\n"
+          "</ul>\n</section>\n", f);
+
+    fputs("<section class=\"ob-slide tone-accent\">\n"
+          "<p class=\"ob-eyebrow\">Try it</p>\n"
+          "<h2 class=\"ob-title\">Ask it something.</h2>\n"
+          "<p class=\"ob-desc\">Start with the capital, the flag, the language &mdash; "
+          "or just say hello.</p>\n"
+          "<ul class=\"ob-points\">\n"
+          "<li>Live chat, no sign-up</li>\n"
+          "<li>Every answer carries its confidence</li>\n"
+          "<li>Then read how the whole thing works</li>\n"
+          "</ul>\n</section>\n", f);
+
+    fputs("<div class=\"ob-nav\">\n"
+          "<button id=\"obBack\" class=\"btn btn-ghost btn-sm\" type=\"button\">Back</button>\n"
+          "<div class=\"ob-dots\" role=\"group\" aria-label=\"Slides\">\n"
+          "<button class=\"ob-dot on\" type=\"button\" aria-label=\"Slide 1\"></button>\n"
+          "<button class=\"ob-dot\" type=\"button\" aria-label=\"Slide 2\"></button>\n"
+          "<button class=\"ob-dot\" type=\"button\" aria-label=\"Slide 3\"></button>\n"
+          "<button class=\"ob-dot\" type=\"button\" aria-label=\"Slide 4\"></button>\n"
+          "<button class=\"ob-dot\" type=\"button\" aria-label=\"Slide 5\"></button>\n"
+          "</div>\n"
+          "<button id=\"obNext\" class=\"btn btn-primary btn-sm\" type=\"button\">Next</button>\n"
+          "</div>\n</div>\n</div>\n", f);
+
+    /* ---- landing ---- */
+    fputs("<div class=\"wrap\">\n<main>\n<section class=\"hero\">\n", f);
+    fputs("<p class=\"kicker\">annita_africa v", f);
+    fprintf(f, "%s", ANAF_VERSION);
+    fputs(" &middot; built from scratch in C &middot; topology [", f);
+    fprintf(f, "%s", topo);
+    fputs("]</p>\n", f);
+    fprintf(f, "<h1>%s</h1>\n", b->title_esc);
+    if (b->tagline[0] != '\0')
+        fprintf(f, "<p class=\"lede\">%s</p>\n", b->tagline_esc);
+    fputs("<div class=\"stats\">\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Final loss</span>"
+          "<span class=\"stat-v\">", f);
+    if (last_loss >= 0.0)
+        fprintf(f, "%.6f", last_loss);
+    else
+        fputs("n/a", f);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Vocabulary</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%d <small>words</small>", vocab_n);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Answers</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%d", vocab_ans_n);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Parameters</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%ld", params);
+    fputs("</span></div>\n</div>\n", f);
+
+    fputs("<div class=\"cta-row\">\n"
+          "<a class=\"btn btn-primary\" href=\"chat.html\">Talk to Africa</a>\n"
+          "<a class=\"btn btn-ghost\" href=\"ai.html\">How it works</a>\n"
+          "<a class=\"btn btn-ghost\" href=\"language.html\">The language</a>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- feature cards ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Why it matters</p>\n"
+          "<h2>Small brain. Honest boundaries.</h2>\n"
+          "<div class=\"grid-3\">\n"
+          "<div class=\"card\"><span class=\"chip-tone t-ok\">Private</span>"
+          "<h3>100% client-side</h3>"
+          "<p>Inference runs in the visitor's browser. No server, no login, "
+          "no tracking &mdash; nothing ever leaves the page.</p></div>\n"
+          "<div class=\"card\"><span class=\"chip-tone t-info\">Transparent</span>"
+          "<h3>Weights you can read</h3>"
+          "<p>The trained brain is baked into the page source as plain numbers. "
+          "View source and see every weight and every learning rule.</p></div>\n"
+          "<div class=\"card\"><span class=\"chip-tone t-brand\">From scratch</span>"
+          "<h3>Zero dependencies</h3>"
+          "<p>One C file, one script, one static site. No Python, no PyTorch, "
+          "no cloud, no frameworks &mdash; just standard C.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- the language built this site ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Built by its own language</p>\n"
+          "<h2>The website is a compiled artifact.</h2>\n"
+          "<p class=\"lede\">This page was not hand-written. One script trained the "
+          "brain, and the engine baked the entire site &mdash; every byte of HTML, "
+          "CSS and JavaScript was emitted by annita_africa itself.</p>\n"
+          "<pre class=\"code\"><span class=\"cm\">// the script that builds this website</span>\n"
+          "init Africa [62 -&gt; 48 -&gt; 14]\n"
+          "load_csv questions, answers \".../africa_qa_train.csv\" 62\n"
+          "train Africa(questions, answers) epochs=12000 lr=0.1\n"
+          "load_vocab \".../africa_qa.vocab\"\n"
+          "<span class=\"cm\">// one command bakes the whole site:</span>\n"
+          "export_site \"docs\" title=\"Africa\" tagline=\"...\"\n"
+          "</pre>\n"
+          "<p><a class=\"btn btn-ghost\" href=\"language.html\">Read the language "
+          "reference &rarr;</a></p>\n"
+          "</section>\n", f);
+
+    /* ---- demos ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">More to explore</p>\n"
+          "<h2>Test it, then read it.</h2>\n"
+          "<div class=\"demo-row\">\n"
+          "<a class=\"card\" href=\"chat.html\"><span class=\"chip-tone t-ok\">Live</span>"
+          "<h3>Talk to Africa</h3>"
+          "<p>Ask about Liberia and Africa in words &mdash; every answer carries "
+          "its confidence, and unknowns get an honest refusal.</p></a>\n"
+          "<a class=\"card\" href=\"qa.html\"><span class=\"chip-tone t-brand\">Classic</span>"
+          "<h3>QA page</h3>"
+          "<p>The original single-file question-answering demo, same brain, "
+          "same honest floor.</p></a>\n"
+          "<a class=\"card\" href=\"iris.html\"><span class=\"chip-tone t-info\">Numbers</span>"
+          "<h3>Flower classification</h3>"
+          "<p>Africa sorts Iris flowers live from measurements &mdash; a numeric "
+          "playground with real trained weights.</p></a>\n"
+          "</div>\n</section>\n", f);
+
+
+    fputs("</main>\n</div>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
+}
+
+/* ai.html: the AI information page. Every number on it is read from the
+ * engine's real state at export time (topology, activation, loss,
+ * parameter count, vocabulary size, brain file size) -- the page cannot
+ * advertise capabilities the brain does not have. */
+static void site_emit_ai(FILE* f, const SiteBranding* b) {
+    char topo[64];
+    site_topo(topo);
+
+    site_emit_head(f, b, "The AI");
+    site_emit_nav(f, b, "ai");
+
+    fputs("<div class=\"wrap\">\n<main>\n<section class=\"hero\">\n"
+          "<p class=\"kicker\">The AI</p>\n", f);
+    fprintf(f, "<h1>%s</h1>\n", b->title_esc);
+    if (b->tagline[0] != '\0')
+        fprintf(f, "<p class=\"lede\">%s</p>\n", b->tagline_esc);
+    fputs("</section>\n", f);
+
+    /* ---- live stats grid ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">No marketing numbers</p>\n"
+          "<h2>The brain, right now.</h2>\n"
+          "<p class=\"lede\">Every value below was read from the engine at export "
+          "time. This page is generated from the same truth the code runs on.</p>\n"
+          "<div class=\"stats\">\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Topology</span>"
+          "<span class=\"stat-v\"><small>[</small>", f);
+    fprintf(f, "%s", topo);
+    fputs("<small>]</small></span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Activation</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%s", act_name((Activation)africa.activation));
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Parameters</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%ld", site_params());
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Final loss</span>"
+          "<span class=\"stat-v\">", f);
+    if (last_loss >= 0.0)
+        fprintf(f, "%.6f", last_loss);
+    else
+        fputs("n/a", f);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Vocabulary</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%d <small>words</small>", vocab_n);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Answers</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%d", vocab_ans_n);
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Brain file</span>"
+          "<span class=\"stat-v\">", f);
+    fprintf(f, "%ld <small>bytes</small>", (long)sizeof(AfricaBrain));
+    fputs("</span></div>\n"
+          "<div class=\"stat\"><span class=\"stat-k\">Memory</span>"
+          "<span class=\"stat-v\"><small>static arena, O(1) RAM</small></span></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- how it works ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Train &middot; bake &middot; run</p>\n"
+          "<h2>How it works.</h2>\n"
+          "<div class=\"steps\">\n"
+          "<div class=\"step\"><div class=\"step-n\">1</div><h3>Train</h3>"
+          "<p>Real backpropagation over a curated knowledge base, in a single C "
+          "file with static memory. Deterministic: the same script trains the same "
+          "brain everywhere.</p></div>\n"
+          "<div class=\"step\"><div class=\"step-n\">2</div><h3>Bake</h3>"
+          "<p>The trained weights are serialized into the page as plain numbers "
+          "&mdash; no binary blobs, no external model files, no server calls.</p></div>\n"
+          "<div class=\"step\"><div class=\"step-n\">3</div><h3>Run</h3>"
+          "<p>A tiny generated forward pass runs in the visitor's browser. Your "
+          "question is tokenized into a bag of known words, scored against every "
+          "answer, and returned with its confidence.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- capabilities ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Capabilities</p>\n"
+          "<h2>What Africa can do.</h2>\n"
+          "<div class=\"grid-3\">\n"
+          "<div class=\"card\"><span class=\"chip-tone t-ok\">Words</span>"
+          "<h3>Question answering</h3>"
+          "<p>Answers from its trained knowledge base with a confidence bar on "
+          "every reply and an honest refusal below the 30% floor.</p></div>\n"
+          "<div class=\"card\"><span class=\"chip-tone t-info\">Numbers</span>"
+          "<h3>Memory chat &amp; classification</h3>"
+          "<p>A recurrent state carries conversation memory across turns, and the "
+          "same engine classifies real datasets like Iris flowers.</p></div>\n"
+          "<div class=\"card\"><span class=\"chip-tone t-brand\">Scale-free</span>"
+          "<h3>Streaming</h3>"
+          "<p>Streams files of any length through a fixed-size recurrent state in "
+          "constant RAM &mdash; a million steps in seconds on a phone.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- honesty box ---- */
+    fputs("<section class=\"sect\">\n"
+          "<div class=\"honesty\">\n"
+          "<h2>What Africa is not.</h2>\n"
+          "<ul>\n"
+          "<li><strong>Not a large language model.</strong> It is a small, "
+          "transparent neural network &mdash; kilobytes, not gigabytes.</li>\n"
+          "<li><strong>Not connected.</strong> It has no internet access; it "
+          "answers only from the knowledge base it was trained on.</li>\n"
+          "<li><strong>Not a guesser.</strong> Questions below the confidence "
+          "floor get an honest &ldquo;I do not know&rdquo; instead of a "
+          "hallucination.</li>\n"
+          "<li><strong>Not boundless.</strong> Static memory limits (64 neurons "
+          "per layer, 16 answers) are compile-time facts, enforced everywhere.</li>\n"
+          "</ul>\n"
+          "</div>\n</section>\n", f);
+
+    fputs("<div class=\"cta-row\">\n"
+          "<a class=\"btn btn-primary\" href=\"chat.html\">Talk to Africa</a>\n"
+          "<a class=\"btn btn-ghost\" href=\"language.html\">Read the language</a>\n"
+          "</div>\n", f);
+
+
+    fputs("</main>\n</div>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
+}
+
+/* language.html: the language information page. The command table is
+ * rendered from COMMAND_TABLE and the limits table from the real
+ * compile-time constants -- the engine documents itself, so the page can
+ * never drift from the code. */
+static void site_emit_lang(FILE* f, const SiteBranding* b) {
+    char esc_name[128], esc_syntax[256], esc_desc[512];
+
+    site_emit_head(f, b, "The Language");
+    site_emit_nav(f, b, "lang");
+
+    fputs("<div class=\"wrap\">\n<main>\n<section class=\"hero\">\n"
+          "<p class=\"kicker\">The language</p>\n"
+          "<h1>annita_africa</h1>\n"
+          "<p class=\"lede\">One command per line. Static memory. Fail fast. Built "
+          "in standard C with zero dependencies &mdash; and it builds this website "
+          "with <code>export_site</code>.</p>\n", f);
+    fputs("<p><span class=\"chip-tone t-brand\">version ", f);
+    fprintf(f, "%s</span></p>\n", ANAF_VERSION);
+    fputs("</section>\n", f);
+
+    /* ---- design principles ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Design principles</p>\n"
+          "<h2>Strict by construction.</h2>\n"
+          "<div class=\"grid-3\">\n"
+          "<div class=\"card\"><h3>One command per line</h3>"
+          "<p>No blocks, no semicolons, no nesting. A statement never spans "
+          "multiple lines.</p></div>\n"
+          "<div class=\"card\"><h3>Two value kinds</h3>"
+          "<p>Numbers and flat tensors. No strings, no objects, no pointers in "
+          "user scripts.</p></div>\n"
+          "<div class=\"card\"><h3>Static arena memory</h3>"
+          "<p>Every limit is fixed at compile time. Nothing is allocated or freed "
+          "at runtime.</p></div>\n"
+          "<div class=\"card\"><h3>Fail fast</h3>"
+          "<p>The first error prints its line number to stderr and exits with "
+          "code 1. The interpreter never continues.</p></div>\n"
+          "<div class=\"card\"><h3>Standard C only</h3>"
+          "<p>stdio, stdlib, string, math, ctype &mdash; nothing else. Compiles "
+          "with gcc, clang and tcc.</p></div>\n"
+          "<div class=\"card\"><h3>Deterministic</h3>"
+          "<p>A fixed seed means the same script produces identical results on "
+          "every run.</p></div>\n"
+          "</div>\n</section>\n", f);
+
+    /* ---- command table (from the registry) ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Reference</p>\n"
+          "<h2>Every command the engine knows.</h2>\n"
+          "<p class=\"lede\">This table is generated from the engine's own command "
+          "registry at export time. It cannot drift from the code.</p>\n"
+          "<table class=\"tbl\">\n"
+          "<thead><tr><th>Command</th><th>Syntax</th><th>What it does</th></tr></thead>\n"
+          "<tbody>\n", f);
+    for (int i = 0; i < COMMAND_COUNT; i++) {
+        html_escape(COMMAND_TABLE[i].name, esc_name, (int)sizeof(esc_name));
+        html_escape(COMMAND_TABLE[i].syntax, esc_syntax, (int)sizeof(esc_syntax));
+        html_escape(COMMAND_TABLE[i].desc, esc_desc, (int)sizeof(esc_desc));
+        fprintf(f, "<tr><td><code>%s</code></td><td><code>%s</code></td>"
+                   "<td>%s</td></tr>\n", esc_name, esc_syntax, esc_desc);
+    }
+    fputs("</tbody>\n</table>\n</section>\n", f);
+
+    /* ---- static limits (from the real constants) ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Compile-time facts</p>\n"
+          "<h2>Static memory limits.</h2>\n"
+          "<p class=\"lede\">Rendered from the engine's actual constants. These "
+          "are not suggestions &mdash; exceeding one is a clean error, never "
+          "corruption.</p>\n"
+          "<table class=\"tbl\">\n"
+          "<thead><tr><th>Constant</th><th>Value</th><th>Meaning</th></tr></thead>\n"
+          "<tbody>\n", f);
+    fprintf(f,
+        "<tr><td><code>MAX_VARS</code></td><td>%d</td><td>named variables</td></tr>\n"
+        "<tr><td><code>MAX_NAME</code></td><td>%d</td><td>name buffer (chars + NUL)</td></tr>\n"
+        "<tr><td><code>MAX_TENSOR</code></td><td>%d</td><td>elements per tensor</td></tr>\n"
+        "<tr><td><code>MAX_DIM</code></td><td>%d</td><td>max neurons in any one layer</td></tr>\n"
+        "<tr><td><code>MAX_TRANS</code></td><td>%d</td><td>weight matrices (up to 4 hidden layers)</td></tr>\n"
+        "<tr><td><code>MAX_LINE</code></td><td>%d</td><td>source line buffer</td></tr>\n"
+        "<tr><td><code>MAX_CSV_COLS</code></td><td>%d</td><td>columns per CSV row</td></tr>\n"
+        "<tr><td><code>MAX_WORD_LEN</code></td><td>%d</td><td>vocabulary word length</td></tr>\n"
+        "<tr><td><code>MAX_ANSWER_LEN</code></td><td>%d</td><td>Q&amp;A answer text length</td></tr>\n"
+        "<tr><td><code>MAX_ANSWERS</code></td><td>%d</td><td>Q&amp;A answers (output layer)</td></tr>\n"
+        "<tr><td><code>MAX_STREAM</code></td><td>%ld</td><td>hard cap on streamed steps</td></tr>\n",
+        MAX_VARS, MAX_NAME, MAX_TENSOR, MAX_DIM, MAX_TRANS, MAX_LINE,
+        MAX_CSV_COLS, MAX_WORD_LEN, MAX_ANSWER_LEN, MAX_ANSWERS,
+        (long)MAX_STREAM);
+    fputs("</tbody>\n</table>\n</section>\n", f);
+
+    /* ---- security invariants ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">Security model</p>\n"
+          "<h2>Invariants that cannot be broken quietly.</h2>\n"
+          "<div class=\"card\"><ul class=\"ob-points\" style=\"margin:0\">\n"
+          "<li><strong>No dynamic allocation.</strong> All memory is pre-allocated; "
+          "no allocator is invoked at runtime.</li>\n"
+          "<li><strong>Bounds-checked writes.</strong> Every tensor element, name "
+          "copy and network index is range-checked against the constants above.</li>\n"
+          "<li><strong>Strict number parsing.</strong> Tokens must be fully consumed "
+          "by the parser; partial matches are rejected.</li>\n"
+          "<li><strong>Untrusted files are validated.</strong> Brain files are "
+          "checked for magic, version, dimensions, contiguous ids and finite "
+          "weights; CSV fields are strictly validated.</li>\n"
+          "<li><strong>No network, no process spawning.</strong> The only "
+          "filesystem operations are reading the script and the explicit save/load "
+          "targets.</li>\n"
+          "<li><strong>Deterministic.</strong> With the fixed seed, the same script "
+          "on the same platform produces identical results.</li>\n"
+          "</ul></div>\n</section>\n", f);
+
+    /* ---- sample program ---- */
+    fputs("<section class=\"sect\">\n"
+          "<p class=\"kicker\">A real program</p>\n"
+          "<h2>Everything above, in six lines.</h2>\n"
+          "<pre class=\"code\"><span class=\"cm\">// train.anaf -- Africa learns XOR</span>\n"
+          "init Africa [2 -&gt; 4 -&gt; 1]\n"
+          "data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]\n"
+          "data targets = [0.0, 1.0,  1.0, 0.0]\n"
+          "train Africa(inputs, targets) epochs=10000 lr=0.5\n"
+          "predict Africa([1.0, 1.0]) -&gt; answer\n"
+          "speak answer\n"
+          "save Africa \"brain.bin\"\n"
+          "</pre>\n"
+          "<p><a class=\"btn btn-ghost\" href=\"https://github.com/an-nita-llc/ANAF\" "
+          ">Full specification and source &rarr;</a></p>\n"
+          "</section>\n", f);
+
+
+    fputs("</main>\n</div>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
+}
+
+/* chat.html: the live QA chat page. The trained word model (weights,
+ * vocabulary, answers) is baked into a data block before site.js, which
+ * runs the same forward pass the terminal qa Africa runs. Answers pass
+ * js_escape; vocabulary words are letters-only by load_vocab validation. */
+static void site_emit_chat(FILE* f, const SiteBranding* b) {
+    site_emit_head(f, b, "Live Chat");
+    site_emit_nav(f, b, "chat");
+
+    fputs("<div class=\"chat-main\">\n<div class=\"chat-app\">\n"
+          "<div class=\"chat-head\">\n"
+          "<div class=\"avatar\" aria-hidden=\"true\">A</div>\n"
+          "<div>\n", f);
+    fprintf(f, "<div class=\"chat-title\">%s</div>\n", b->title_esc);
+    fputs("<div class=\"chat-status\"><span class=\"dot\" aria-hidden=\"true\"></span> "
+          "online &mdash; runs in your browser</div>\n"
+          "</div>\n"
+          "<button id=\"newSession\" class=\"btn btn-ghost btn-sm ghost\" type=\"button\">"
+          "New session</button>\n"
+          "</div>\n"
+          "<div class=\"chat-log\" id=\"chatLog\" role=\"log\" aria-live=\"polite\">\n"
+          "<noscript><div class=\"msg ai\">The live chat needs JavaScript to run "
+          "Africa's forward pass in your browser.</div></noscript>\n"
+          "</div>\n"
+          "<div class=\"chips\" id=\"chips\" role=\"group\" aria-label=\"Suggested questions\">\n"
+          "<button class=\"chip\" type=\"button\">what is the capital of liberia</button>\n"
+          "<button class=\"chip\" type=\"button\">describe the flag of liberia</button>\n"
+          "<button class=\"chip\" type=\"button\">when did liberia gain freedom</button>\n"
+          "<button class=\"chip\" type=\"button\">name the tallest mountain in africa</button>\n"
+          "<button class=\"chip\" type=\"button\">what desert is in africa</button>\n"
+          "<button class=\"chip\" type=\"button\">which rivers are great in africa</button>\n"
+          "<button class=\"chip\" type=\"button\">who are you tell me</button>\n"
+          "<button class=\"chip\" type=\"button\">hello</button>\n"
+          "</div>\n"
+          "<div class=\"chat-input\">\n"
+          "<input type=\"text\" id=\"chatInput\" placeholder=\"ask a question in words\" "
+          "aria-label=\"Your question\" autocomplete=\"off\" maxlength=\"200\">\n"
+          "<button id=\"sendBtn\" class=\"send\" type=\"button\" aria-label=\"Send\">"
+          "&#10148;</button>\n"
+          "</div>\n"
+          "</div>\n"
+          "<p class=\"chat-trust\">100% client-side &mdash; Africa's exact weights are "
+          "baked into this page. No server, no login, nothing leaves your browser.</p>\n"
+          "</div>\n", f);
+
+    /* ---- baked brain data (numbers + validated strings only) ---- */
+    fprintf(f, "<script>\nwindow.ANAF_CHAT = {\n");
+    fprintf(f, "topo: [");
+    for (int i = 0; i < africa.n_dims; i++)
+        fprintf(f, "%d%s", africa.dims[i], (i < africa.n_dims - 1) ? "," : "");
+    fprintf(f, "],\nact: \"%s\",\n", act_name((Activation)africa.activation));
+
+    fprintf(f, "w: [\n");
+    for (int t = 0; t < africa.n_dims - 1; t++) {
+        fprintf(f, "%s[", (t > 0) ? "," : "");
+        for (int i = 0; i < africa.dims[t]; i++) {
+            fprintf(f, "%s[", (i > 0) ? "," : "");
+            for (int j = 0; j < africa.dims[t + 1]; j++)
+                fprintf(f, "%.10f%s", africa.w[t][i][j],
+                        (j < africa.dims[t + 1] - 1) ? "," : "");
+            fprintf(f, "]");
+        }
+        fprintf(f, "]");
+    }
+    fprintf(f, "\n],\nb: [\n");
+    for (int t = 0; t < africa.n_dims - 1; t++) {
+        fprintf(f, "%s[", (t > 0) ? "," : "");
+        for (int j = 0; j < africa.dims[t + 1]; j++)
+            fprintf(f, "%.10f%s", africa.b[t][j],
+                    (j < africa.dims[t + 1] - 1) ? "," : "");
+        fprintf(f, "]");
+    }
+    fprintf(f, "\n],\nvocab: [");
+    for (int i = 0; i < vocab_n; i++)
+        fprintf(f, "%s\"%s\"", (i > 0) ? ", " : "", vocab_words[i]);
+    fprintf(f, "],\nanswers: [\n");
+    for (int i = 0; i < vocab_ans_n; i++) {
+        char aesc[512];
+        js_escape(vocab_answers[i], aesc, (int)sizeof(aesc));
+        fprintf(f, "%s\"%s\"", (i > 0) ? ",\n" : "", aesc);
+    }
+    fprintf(f, "\n],\nfloor: 0.30,\n");
+    fputs("hint: \"I do not know those words -- try: capital, flag, language, "
+          "independence, currency, rivers, mountains, desert, or hello.\",\n", f);
+    fputs("greeting: \"Hi, I'm Africa -- a tiny neural network built from scratch. "
+          "Ask me about Liberia and Africa: capital, flag, language, independence, "
+          "currency, rivers, mountains, desert. Or just say hello.\"\n", f);
+    fputs("};\n</script>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
+}
+
+/* export_site "<dir>" title="..." [tagline="..."] [link="..."]
+ *                          [link_text="..."]
+ *
+ * Generates the full website into an existing folder. Requires a trained
+ * (or loaded) brain AND a loaded vocabulary: the chat page bakes the word
+ * model, so the same contract as qa Africa is enforced here, fail closed. */
+static void export_site_cmd(char* line, int line_num) {
+    char* p = line + 12; /* skip "export_site " */
+
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: export_site \"<dir>\" title=\"...\" "
+                       "[tagline=\"...\"] [link=\"...\"] [link_text=\"...\"]");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated directory quote");
+    *q2 = '\0';
+    const char* dir = q1 + 1;
+    if (dir[0] == '\0')
+        fail(line_num, "empty directory");
+    if (strlen(dir) >= 200)
+        fail(line_num, "directory path too long (max 199 characters)");
+
+    SiteBranding b;
+    memset(&b, 0, sizeof(b));
+    strcpy(b.link_text, "View on GitHub"); /* bounded literal, 15 < 128 */
+    int have_title = 0;
+
+    /* Parse key="value" options (same quote-aware pattern as export_web) */
+    char* s = q2 + 1;
+    while (*s != '\0') {
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s == '\0') break;
+
+        char key[32];
+        int klen = 0;
+        while (*s != '\0' && *s != '=' && klen < 31) key[klen++] = *s++;
+        key[klen] = '\0';
+        if (*s != '=')
+            fail(line_num, "expected '=' in export_site option");
+        s++;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s != '"')
+            fail(line_num, "export_site option values must be quoted");
+        s++;
+        char* val_end = strchr(s, '"');
+        if (val_end == NULL)
+            fail(line_num, "unterminated export_site option value");
+        int vlen = (int)(val_end - s);
+        char* val = s;
+        s = val_end + 1;
+
+        if (strcmp(key, "title") == 0) {
+            copy_field(b.title, (int)sizeof(b.title), val, vlen, "title", line_num);
+            have_title = 1;
+        } else if (strcmp(key, "tagline") == 0) {
+            copy_field(b.tagline, (int)sizeof(b.tagline), val, vlen, "tagline", line_num);
+        } else if (strcmp(key, "link") == 0) {
+            copy_field(b.link, (int)sizeof(b.link), val, vlen, "link", line_num);
+        } else if (strcmp(key, "link_text") == 0) {
+            copy_field(b.link_text, (int)sizeof(b.link_text), val, vlen, "link_text", line_num);
+        } else {
+            fail(line_num, "unknown export_site option "
+                           "(title, tagline, link, link_text)");
+        }
+    }
+
+    if (!have_title)
+        fail(line_num, "export_site requires title=\"...\"");
+
+    /* QA preconditions -- identical contract to qa Africa */
+    if (!africa.initialized)
+        fail(line_num, "export_site requires a trained brain -- run init/train "
+                       "(or load) Africa first");
+    if (vocab_n == 0 || vocab_ans_n == 0)
+        fail(line_num, "export_site requires load_vocab \"...\" before it "
+                       "(the chat page answers in words)");
+    if (africa.dims[0] != vocab_n) {
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "vocabulary has %d words but Africa expects %d inputs -- "
+                 "init Africa [%d -> ...] must match the vocabulary size",
+                 vocab_n, africa.dims[0], vocab_n);
+        fail(line_num, msg);
+    }
+    if (africa.dims[africa.n_dims - 1] != vocab_ans_n) {
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "vocabulary has %d answers but Africa has %d outputs -- "
+                 "they must match",
+                 vocab_ans_n, africa.dims[africa.n_dims - 1]);
+        fail(line_num, msg);
+    }
+
+    site_prepare_branding(&b);
+
+    FILE* f_css = site_open(dir, "site.css", line_num);
+    FILE* f_js  = site_open(dir, "site.js", line_num);
+    FILE* f_ix  = site_open(dir, "index.html", line_num);
+    FILE* f_ai  = site_open(dir, "ai.html", line_num);
+    FILE* f_lg  = site_open(dir, "language.html", line_num);
+    FILE* f_ch  = site_open(dir, "chat.html", line_num);
+
+    site_emit_css(f_css);
+    site_emit_js(f_js);
+    site_emit_index(f_ix, &b);
+    site_emit_ai(f_ai, &b);
+    site_emit_lang(f_lg, &b);
+    site_emit_chat(f_ch, &b);
+
+    fclose(f_css); fclose(f_js);
+    fclose(f_ix);  fclose(f_ai); fclose(f_lg); fclose(f_ch);
+
+    char topo[64];
+    site_topo(topo);
+    printf("[anaf] exported site to '%s' -- index.html, ai.html, language.html, "
+           "chat.html + site.css, site.js (topology [%s], %s, %d words, %d "
+           "answers, %ld params)\n",
+           dir, topo, act_name((Activation)africa.activation), vocab_n,
+           vocab_ans_n, site_params());
+}
+
+/* ------------------------------------------------------------------ */
+/*  Character-level generation (v0.9)                                   */
+/*                                                                      */
+/*  train_chars / generate / score_chars turn Africa from a scorer      */
+/*  into a generator: a fixed 64-character alphabet, next-character     */
+/*  training over a text corpus through the recurrent state, and        */
+/*  seeded autoregressive sampling with temperature and top-k.          */
+/*                                                                      */
+/*  The alphabet is a compile-time constant (ids 0..63 are identical    */
+/*  on every platform and for every corpus), so char-trained brains     */
+/*  need no vocabulary file, and generation is always decodable. It     */
+/*  includes the keyword letters 'A' and 'F', so generated text can     */
+/*  spell `Africa` and drafts can be runnable, not just shaped like     */
+/*  code. Other uppercase folds to lowercase; any character outside     */
+/*  the table folds to space -- honest, documented limits of the        */
+/*  64-neuron budget.                                                   */
+/* ------------------------------------------------------------------ */
+
+static const char GEN_CHARS[] =
+    " \n"
+    "abcdefghijklmnopqrstuvwxyz"
+    "0123456789"
+    "AF"
+    ".,=[]()->/\"':;+*&#_{}<!?";
+
+#define GEN_CHARS_N    64      /* fixed alphabet size (must match table) */
+#define MAX_GEN_CHARS  32768   /* corpus character cap (static arena)    */
+#define MAX_GEN_OUT     4096   /* generation output budget (characters)  */
+
+static int gen_ids[MAX_GEN_CHARS];
+static int gen_len = 0;
+
+static int gen_char_to_id(char c) {
+    /* Exact match first: keeps the keyword letters 'A' and 'F'. */
+    for (int i = 0; i < GEN_CHARS_N; i++)
+        if (GEN_CHARS[i] == c) return i;
+    if (c == '\t') c = ' ';
+    if (c >= 'A' && c <= 'Z') {
+        /* Fold other uppercase to lowercase. */
+        char lc = (char)(c + 32);
+        for (int i = 0; i < GEN_CHARS_N; i++)
+            if (GEN_CHARS[i] == lc) return i;
+    }
+    return 0; /* space: the neutral fold for unknown characters */
+}
+
+/* Encode a text file into gen_ids. Fail-closed on unopenable, empty, or
+ * oversized corpora. Physical newlines are kept; '\r' is dropped. */
+static int gen_load_corpus(const char* filename, int line_num) {
+    FILE* f = fopen(filename, "r");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open corpus file '%s'", filename);
+        fail(line_num, msg);
+    }
+    gen_len = 0;
+    char buf[MAX_LINE];
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        for (char* c = buf; *c != '\0'; c++) {
+            if (*c == '\r') continue;
+            if (gen_len >= MAX_GEN_CHARS) {
+                fclose(f);
+                fail(line_num,
+                     "corpus exceeds 32768 characters (MAX_GEN_CHARS) -- "
+                     "split it or trim it");
+            }
+            gen_ids[gen_len++] = gen_char_to_id(*c);
+        }
+    }
+    fclose(f);
+    if (gen_len < 2)
+        fail(line_num, "corpus too small (need at least 2 characters)");
+    return gen_len;
+}
+
+/* Char-model preconditions: the fixed alphabet must span both the input
+ * and output layers, and a hidden layer is required for context. */
+static void gen_check_model(const char* what, int line_num) {
+    char msg[256];
+    if (strlen(GEN_CHARS) != (size_t)GEN_CHARS_N)
+        fail(0, "internal error: GEN_CHARS must hold exactly 64 characters");
+    if (!africa.initialized) {
+        snprintf(msg, sizeof(msg),
+                 "%s requires a brain -- run init/train Africa first", what);
+        fail(line_num, msg);
+    }
+    if (africa.n_dims < 3) {
+        snprintf(msg, sizeof(msg),
+                 "%s requires at least one hidden layer (recurrent context) "
+                 "-- e.g. init Africa [64 -> 48 -> 64]", what);
+        fail(line_num, msg);
+    }
+    if (africa.dims[0] != GEN_CHARS_N ||
+        africa.dims[africa.n_dims - 1] != GEN_CHARS_N) {
+        snprintf(msg, sizeof(msg),
+                 "%s needs the fixed 64-character alphabet on both ends -- "
+                 "use init Africa [64 -> H -> 64] ce", what);
+        fail(line_num, msg);
+    }
+    if (!africa.ce_head) {
+        snprintf(msg, sizeof(msg),
+                 "%s requires a softmax CE head -- re-init with "
+                 "\"init Africa [64 -> H -> 64] ce\" (v0.10)", what);
+        fail(line_num, msg);
+    }
+}
+
+/* One recurrent forward step that advances the state and copies the
+ * output layer (next-character scores) into out_scores. */
+static void gen_step(const double* x, double* out_scores) {
+    double act_buf[MAX_TRANS + 1][MAX_DIM];
+    forward(x, act_buf, 1);
+    int hd = africa.dims[1];
+    memcpy(africa.state, act_buf[1], (size_t)hd * sizeof(double));
+    memcpy(out_scores, act_buf[africa.n_dims - 1],
+           (size_t)africa.dims[africa.n_dims - 1] * sizeof(double));
+}
+
+/* Sampling options shared by generate and draft. */
+typedef struct {
+    double temperature;
+    int top_k;
+    double repeat_penalty;
+    unsigned int seed;
+    const char* prompt;
+    int have_prompt;
+    int max_newlines;   /* -1 = unlimited; else stop after N newlines */
+} GenOpts;
+
+/* Sample up to out_cap-1 characters (stopping early once max_newlines
+ * newlines have been emitted) into NUL-terminated out. Returns the count.
+ * The model must already be validated (gen_check_model). Deterministic
+ * given opts.seed: the xorshift32 stream fully determines the sample.
+ * Scores are softmax probabilities (CE head), so temperature scaling is
+ * the clean log-prob form log(p)/T rather than the old inverse-sigmoid
+ * hack. */
+static int gen_sample(char* out, int out_cap, int length_cap, const GenOpts* o) {
+    rng_seed(o->seed);
+
+    double scores[GEN_CHARS_N];
+    double x[MAX_DIM];
+    memset(x, 0, sizeof(x));
+    int n = 0;
+    int newlines = 0;
+
+    /* Initial distribution: warm the state with the prompt, or cold-start
+     * from a zero input vector. */
+    if (o->have_prompt) {
+        for (const char* q = o->prompt; *q != '\0'; q++) {
+            memset(x, 0, sizeof(x));
+            x[gen_char_to_id(*q)] = 1.0;
+            gen_step(x, scores);
+        }
+    } else {
+        gen_step(x, scores);
+    }
+
+    int prev = -1;
+    for (int i = 0; i < length_cap && n < out_cap - 1; i++) {
+        if (o->max_newlines >= 0 && newlines >= o->max_newlines) break;
+
+        /* Temperature-scaled log-probs from the softmax scores */
+        double lg[GEN_CHARS_N];
+        for (int j = 0; j < GEN_CHARS_N; j++)
+            lg[j] = log(scores[j] + 1e-12) / o->temperature;
+
+        /* Repetition penalty on the just-emitted character (kills "the
+         * the the" collapse); applied after temperature, before top-k,
+         * so penalized chars can drop out of the candidate set. */
+        if (i > 0 && prev >= 0 && o->repeat_penalty > 0.0)
+            lg[prev] -= o->repeat_penalty;
+
+        /* top-k: keep only the K highest logits (stable selection sort) */
+        if (o->top_k > 0 && o->top_k < GEN_CHARS_N) {
+            int order[GEN_CHARS_N];
+            for (int j = 0; j < GEN_CHARS_N; j++) order[j] = j;
+            for (int a = 0; a < GEN_CHARS_N - 1; a++)
+                for (int b = a + 1; b < GEN_CHARS_N; b++)
+                    if (lg[order[b]] > lg[order[a]]) {
+                        int tmp = order[a]; order[a] = order[b]; order[b] = tmp;
+                    }
+            for (int r = o->top_k; r < GEN_CHARS_N; r++)
+                lg[order[r]] = -1e30;
+        }
+
+        /* Softmax + seeded sample */
+        double mx = lg[0];
+        for (int j = 1; j < GEN_CHARS_N; j++)
+            if (lg[j] > mx) mx = lg[j];
+        double ex[GEN_CHARS_N];
+        double sum = 0.0;
+        for (int j = 0; j < GEN_CHARS_N; j++) {
+            ex[j] = exp(lg[j] - mx);
+            sum += ex[j];
+        }
+        double r = rng_uniform() * sum;
+        double acc = 0.0;
+        int chosen = GEN_CHARS_N - 1;
+        for (int j = 0; j < GEN_CHARS_N; j++) {
+            acc += ex[j];
+            if (r <= acc) { chosen = j; break; }
+        }
+
+        out[n++] = GEN_CHARS[chosen];
+        if (GEN_CHARS[chosen] == '\n') newlines++;
+        prev = chosen;
+
+        /* Feed the chosen character back; its scores drive the next step */
+        memset(x, 0, sizeof(x));
+        x[chosen] = 1.0;
+        gen_step(x, scores);
+    }
+    out[n] = '\0';
+    return n;
+}
+
+/* train_chars "<corpus>" epochs=N lr=F -- next-character training.
+ * The corpus is one sequence; state resets at the start of every epoch.
+ * Uses the same truncated-BPTT train_step as stateful training; with a
+ * CE head the loss is cross-entropy in nats. Learning rate decays
+ * linearly to 10% over the run (deterministic schedule). */
+static void train_chars_cmd(char* line, int line_num) {
+    char* q1 = strchr(line, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: train_chars \"<corpus>\" epochs=N lr=F");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated corpus quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0')
+        fail(line_num, "empty corpus filename");
+
+    /* Strict option parsing (v0.7.1 standard: no trailing garbage) */
+    char* rest = q2 + 1;
+    char* ep = NULL;
+    char* epochs_s = strstr(rest, "epochs=");
+    if (epochs_s == NULL)
+        fail(line_num, "syntax: train_chars \"<corpus>\" epochs=N lr=F");
+    long epochs_l = strtol(epochs_s + 7, &ep, 10);
+    if (ep == epochs_s + 7 || epochs_l <= 0 || epochs_l > 1000000)
+        fail(line_num, "epochs must be a positive integer (max 1,000,000)");
+    char* lr_s = strstr(ep, "lr=");
+    if (lr_s == NULL)
+        fail(line_num, "syntax: train_chars \"<corpus>\" epochs=N lr=F");
+    for (char* w = ep; w < lr_s; w++)
+        if (*w != ' ' && *w != '\t')
+            fail(line_num, "garbage between the epochs and lr options");
+    char* ep2 = NULL;
+    double lr_v = strtod(lr_s + 3, &ep2);
+    if (ep2 == lr_s + 3 || !(lr_v > 0.0))
+        fail(line_num, "lr must be a positive number");
+    while (*ep2 == ' ' || *ep2 == '\t') ep2++;
+    if (*ep2 != '\0')
+        fail(line_num, "trailing garbage after the train options");
+
+    int epochs = (int)epochs_l;
+    double lr = lr_v;
+
+    gen_check_model("train_chars", line_num);
+    int len = gen_load_corpus(filename, line_num);
+
+    printf("[Africa] char training: %d characters from '%s', %d epochs, "
+           "lr=%.3f (softmax CE head, linear decay to 10%%)\n",
+           len, filename, epochs, lr);
+
+    double carry[MAX_DIM];
+    int report_every = epochs / 10;
+    if (report_every < 1) report_every = 1;
+
+    for (int e = 1; e <= epochs; e++) {
+        /* Linear lr decay to 10% over the run: deterministic schedule. */
+        double lr_e = lr * (1.0 - 0.9 * ((double)(e - 1) / (double)epochs));
+        memset(africa.state, 0, sizeof(africa.state));
+        memset(carry, 0, sizeof(carry));
+        double epoch_loss = 0.0;
+        for (int t = 0; t < len - 1; t++) {
+            double x[MAX_DIM], y[MAX_DIM];
+            memset(x, 0, sizeof(x));
+            memset(y, 0, sizeof(y));
+            x[gen_ids[t]] = 1.0;
+            y[gen_ids[t + 1]] = 1.0;
+            epoch_loss += train_step(x, y, carry, 1, lr_e);
+        }
+        last_loss = epoch_loss / (double)(len - 1);
+        if (e == epochs || e % report_every == 0)
+            printf("[Africa] epoch %d/%d  next-char CE=%.6f  lr=%.4f\n",
+                   e, epochs, last_loss, lr_e);
+    }
+    printf("[Africa] char training complete: final next-char CE=%.6f\n",
+           last_loss);
+}
+
+/* generate Africa length=N [temperature=F] [top_k=K] [seed=S] [prompt="..."]
+ *
+ * Seeded autoregressive sampling. Sigmoid scores become logits via the
+ * inverse-sigmoid transform, temperature rescales them, optional top-k
+ * keeps the K highest, softmax turns them into probabilities, and the
+ * engine's xorshift32 PRNG picks the next character. The same script,
+ * seed and brain produce byte-identical output on every platform. */
+static void generate_cmd(char* line, int line_num) {
+    char* p = line + 15; /* skip "generate Africa" */
+    int length = 128;
+    int top_k = 0;
+    unsigned int seed = 42u;
+    double temperature = 1.0;
+    double repeat_penalty = 1.5;
+    char prompt[256] = "";
+    int have_prompt = 0;
+
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+
+        char key[32];
+        int klen = 0;
+        while (*p != '\0' && *p != '=' && klen < 31) key[klen++] = *p++;
+        key[klen] = '\0';
+        if (*p != '=')
+            fail(line_num, "expected '=' in generate option");
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+
+        if (*p == '"') {
+            p++;
+            char* val_end = strchr(p, '"');
+            if (val_end == NULL)
+                fail(line_num, "unterminated generate option value");
+            int vlen = (int)(val_end - p);
+            if (strcmp(key, "prompt") != 0)
+                fail(line_num, "only prompt takes a quoted value");
+            copy_field(prompt, (int)sizeof(prompt), p, vlen, "prompt", line_num);
+            have_prompt = 1;
+            p = val_end + 1;
+            continue;
+        }
+
+        char* endp = NULL;
+        if (strcmp(key, "length") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 1 || v > MAX_GEN_OUT)
+                fail(line_num, "length must be 1..4096");
+            length = (int)v;
+        } else if (strcmp(key, "temperature") == 0) {
+            double v = strtod(p, &endp);
+            if (endp == p || !(v > 0.0) || v > 5.0)
+                fail(line_num, "temperature must be in (0, 5]");
+            temperature = v;
+        } else if (strcmp(key, "top_k") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 0 || v > GEN_CHARS_N)
+                fail(line_num, "top_k must be 0 (off) .. 64");
+            top_k = (int)v;
+        } else if (strcmp(key, "seed") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 0)
+                fail(line_num, "seed must be a non-negative integer");
+            seed = (unsigned int)v;
+        } else if (strcmp(key, "repeat_penalty") == 0) {
+            double v = strtod(p, &endp);
+            if (endp == p || !(v >= 0.0) || v > 5.0)
+                fail(line_num, "repeat_penalty must be in [0, 5] (0 = off)");
+            repeat_penalty = v;
+        } else {
+            fail(line_num, "unknown generate option "
+                           "(length, temperature, top_k, repeat_penalty, "
+                           "seed, prompt)");
+        }
+        if (*endp != '\0' && !isspace((unsigned char)*endp))
+            fail(line_num, "trailing garbage in a generate option value");
+        p = endp;
+    }
+
+    gen_check_model("generate", line_num);
+
+    GenOpts opts;
+    opts.temperature = temperature;
+    opts.top_k = top_k;
+    opts.repeat_penalty = repeat_penalty;
+    opts.seed = seed;
+    opts.prompt = prompt;
+    opts.have_prompt = have_prompt;
+    opts.max_newlines = -1;
+
+    printf("[Africa] generating %d characters (temperature=%.2f, top_k=%d, "
+           "repeat_penalty=%.2f, seed=%u%s):\n", length, temperature, top_k,
+           repeat_penalty, seed, have_prompt ? ", with prompt" : "");
+
+    static char buf[MAX_GEN_OUT + 1]; /* static: the engine never allocates */
+    int n = gen_sample(buf, (int)sizeof(buf), length, &opts);
+    fwrite(buf, 1, (size_t)n, stdout);
+    fputc('\n', stdout);
+
+    printf("[africa] done -- %d characters generated deterministically "
+           "from seed %u\n", n, seed);
+}
+
+/* score_chars "<held-out file>" -- honest evaluation: top-1 next-character
+ * accuracy, mean cross-entropy (nats) and perplexity over every position
+ * of the file, scored from a cold start as one sequence. */
+static void score_chars_cmd(char* line, int line_num) {
+    char* q1 = strchr(line, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: score_chars \"<held-out file>\"");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0')
+        fail(line_num, "empty filename");
+
+    gen_check_model("score_chars", line_num);
+    int len = gen_load_corpus(filename, line_num);
+
+    memset(africa.state, 0, sizeof(africa.state));
+    long hits = 0, total = 0;
+    double loss_sum = 0.0;
+    double scores[GEN_CHARS_N];
+
+    for (int t = 0; t < len - 1; t++) {
+        double x[MAX_DIM];
+        memset(x, 0, sizeof(x));
+        x[gen_ids[t]] = 1.0;
+        gen_step(x, scores);
+
+        int top1 = 0;
+        for (int j = 1; j < GEN_CHARS_N; j++)
+            if (scores[j] > scores[top1]) top1 = j;
+        if (top1 == gen_ids[t + 1]) hits++;
+
+        /* Cross-entropy in nats (CE head scores are probabilities). */
+        loss_sum += -log(scores[gen_ids[t + 1]] + 1e-12);
+        total++;
+    }
+
+    double mean_ce = loss_sum / (double)total;
+    printf("[africa] scored %ld positions: top-1 next-char accuracy %.2f%% "
+           "(uniform baseline 1.56%%), mean CE %.6f nats, perplexity %.1f "
+           "(uniform = 64)\n",
+           total, 100.0 * (double)hits / (double)total, mean_ce, exp(mean_ce));
+}
+
+/* ------------------------------------------------------------------ */
+/*  Static syntax judge (v0.10)                                         */
+/*                                                                      */
+/*  anaf_line_valid parses one line as .anaf syntax WITHOUT executing   */
+/*  it: command names, argument shapes, strict numbers, quote balance.  */
+/*  It enforces the documented grammar (SPEC), which is intentionally   */
+/*  stricter than the engine's most lenient parses -- for gating        */
+/*  generated drafts, "will this run?" must be answered safely.         */
+/*  judge "<file>" audits a file; draft Africa uses the same checker    */
+/*  as the gate on sampled candidate programs.                          */
+/* ------------------------------------------------------------------ */
+
+/* Defined in the interpreter section below; the judge reuses it. */
+static char* find_comment(char* line);
+
+static const char* j_skip_ws(const char* p) {
+    while (*p == ' ' || *p == '\t') p++;
+    return p;
+}
+
+/* Strict integer in [lo, hi]; advances *pp past it. */
+static int j_int(const char** pp, long lo, long hi, long* out) {
+    const char* p = *pp;
+    if (*p < '0' || *p > '9') return 0;
+    long v = 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (*p - '0');
+        if (v > hi + 8) return 0; /* overflow guard */
+        p++;
+    }
+    if (v < lo) return 0;
+    *pp = p;
+    if (out != NULL) *out = v;
+    return 1;
+}
+
+/* SPEC identifier: letter or underscore, then letters/digits/underscore,
+ * 1..63 characters. */
+static int j_ident(const char** pp) {
+    const char* p = *pp;
+    int n = 0;
+    if (!(( *p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '_'))
+        return 0;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+           (*p >= '0' && *p <= '9') || *p == '_') {
+        p++;
+        if (++n > MAX_NAME - 1) return 0;
+    }
+    *pp = p;
+    return 1;
+}
+
+/* A "quoted" token; advances *pp past the closing quote.
+ * NOTE: search starts at p+1 -- strchr(p, '"') would match the opening
+ * quote itself and strand the caller inside the string. */
+static int j_quoted(const char** pp) {
+    const char* p = *pp;
+    if (*p != '"') return 0;
+    const char* q = strchr(p + 1, '"');
+    if (q == NULL) return 0;
+    *pp = q + 1;
+    return 1;
+}
+
+/* A "[n, n, ...]" tensor literal under the engine's parse_array rules:
+ * empty allowed, empty tokens skipped, every element strictly numeric,
+ * element count <= MAX_TENSOR, literal shorter than MAX_LINE. */
+static int j_tensor(const char** pp) {
+    const char* p = *pp;
+    if (*p != '[') return 0;
+    const char* close = strchr(p, ']');
+    if (close == NULL) return 0;
+    int len = (int)(close - p - 1);
+    if (len < 0 || len >= MAX_LINE) return 0;
+    char body[MAX_LINE];
+    memcpy(body, p + 1, (size_t)len);
+    body[len] = '\0';
+    int count = 0;
+    char* tok = strtok(body, ",");
+    while (tok != NULL) {
+        trim(tok);
+        if (*tok != '\0') {
+            if (count >= MAX_TENSOR) return 0;
+            double v;
+            if (!try_parse_number(tok, &v)) return 0;
+            count++;
+        }
+        tok = strtok(NULL, ",");
+    }
+    *pp = close + 1;
+    return 1;
+}
+
+/* Strict float helper: parses, requires > 0, advances past it. */
+static int j_pos_float(const char** pp, double lo_exclusive) {
+    const char* p = *pp;
+    char* e = NULL;
+    double v = strtod(p, &e);
+    if (e == p || !(v > lo_exclusive)) return 0;
+    *pp = e;
+    return 1;
+}
+
+/* One line, full syntax verdict. Pure: no I/O, no state, no execution. */
+static int anaf_line_valid(const char* raw) {
+    if (strlen(raw) >= MAX_LINE) return 0; /* engine splits long lines */
+    char buf[MAX_LINE];
+    memcpy(buf, raw, strlen(raw) + 1);
+
+    char* c = find_comment(buf);
+    if (c != NULL) *c = '\0';
+    trim(buf);
+    if (buf[0] == '\0') return 1; /* blank or comment-only line */
+
+    const char* p = buf;
+
+    /* init Africa [d -> d ...] [sigmoid|relu|tanh] [ce] */
+    if (strncmp(p, "init Africa", 11) == 0) {
+        p = j_skip_ws(p + 11);
+        if (*p != '[') return 0;
+        p++;
+        int dims = 0;
+        for (;;) {
+            long d;
+            p = j_skip_ws(p);
+            if (!j_int(&p, 1, MAX_DIM, &d)) return 0;
+            if (++dims > MAX_TRANS + 1) return 0;
+            p = j_skip_ws(p);
+            if (*p == '\0' || *p == ']') break;
+            if (p[0] != '-' || p[1] != '>') return 0;
+            p = j_skip_ws(p + 2);
+        }
+        if (*p != ']') return 0;
+        if (dims < 2) return 0;
+        p = j_skip_ws(p + 1);
+        int have_act = 0, have_ce = 0;
+        while (*p != '\0') {
+            const char* w = p;
+            while (*p != '\0' && *p != ' ' && *p != '\t') p++;
+            size_t wl = (size_t)(p - w);
+            if ((wl == 4 && memcmp(w, "relu", 4) == 0) ||
+                (wl == 4 && memcmp(w, "tanh", 4) == 0) ||
+                (wl == 7 && memcmp(w, "sigmoid", 7) == 0)) {
+                if (have_act) return 0;
+                have_act = 1;
+            } else if (wl == 2 && memcmp(w, "ce", 2) == 0) {
+                if (have_ce) return 0;
+                have_ce = 1;
+            } else {
+                return 0;
+            }
+            p = j_skip_ws(p);
+        }
+        return 1;
+    }
+
+    /* exact-match commands */
+    if (strcmp(p, "reset Africa") == 0) return 1;
+    if (strcmp(p, "chat Africa") == 0) return 1;
+    if (strcmp(p, "qa Africa") == 0) return 1;
+
+    /* data/let name = tensor | number */
+    if (strncmp(p, "data ", 5) == 0 || strncmp(p, "let ", 4) == 0) {
+        p += (strncmp(p, "data ", 5) == 0) ? 5 : 4;
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != '=') return 0;
+        p = j_skip_ws(p + 1);
+        if (*p == '[') {
+            if (!j_tensor(&p)) return 0;
+        } else {
+            if (!j_pos_float(&p, -1e300)) return 0;
+        }
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* train Africa(X, Y) epochs=N lr=F [stateful] */
+    if (strncmp(p, "train Africa(", 13) == 0) {
+        p += 13;
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ',') return 0;
+        p = j_skip_ws(p + 1);
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ')') return 0;
+        p = j_skip_ws(p + 1);
+        long epochs;
+        if (strncmp(p, "epochs=", 7) != 0) return 0;
+        p += 7;
+        if (!j_int(&p, 1, 1000000, &epochs)) return 0;
+        p = j_skip_ws(p);
+        if (strncmp(p, "lr=", 3) != 0) return 0;
+        p += 3;
+        if (!j_pos_float(&p, 0.0)) return 0;
+        p = j_skip_ws(p);
+        if (strncmp(p, "stateful", 8) == 0) p = j_skip_ws(p + 8);
+        return *p == '\0';
+    }
+
+    /* predict Africa([..]) -> name [stateful] */
+    if (strncmp(p, "predict Africa(", 15) == 0) {
+        p += 15;
+        if (!j_tensor(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ')') return 0; /* the tensor sits inside ( ... ) */
+        p = j_skip_ws(p + 1);
+        if (p[0] != '-' || p[1] != '>') return 0;
+        p = j_skip_ws(p + 2);
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (strncmp(p, "stateful", 8) == 0) p = j_skip_ws(p + 8);
+        return *p == '\0';
+    }
+
+    /* speak name [max=N] */
+    if (strncmp(p, "speak ", 6) == 0) {
+        p += 6;
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p == '\0') return 1;
+        if (strncmp(p, "max=", 4) != 0) return 0;
+        p += 4;
+        long m;
+        if (!j_int(&p, 1, 1000000000, &m)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* stream Africa "file" [steps=N] [lr=F] [learn] */
+    if (strncmp(p, "stream Africa ", 14) == 0) {
+        p = j_skip_ws(p + 14);
+        if (!j_quoted(&p)) return 0;
+        int have_steps = 0, have_lr = 0, have_learn = 0;
+        for (;;) {
+            p = j_skip_ws(p);
+            if (*p == '\0') return 1;
+            if (strncmp(p, "steps=", 6) == 0) {
+                p += 6;
+                long s;
+                if (!j_int(&p, 1, MAX_STREAM, &s) || have_steps) return 0;
+                have_steps = 1;
+            } else if (strncmp(p, "lr=", 3) == 0) {
+                p += 3;
+                if (!j_pos_float(&p, 0.0) || have_lr) return 0;
+                have_lr = 1;
+            } else if (strncmp(p, "learn", 5) == 0) {
+                p += 5;
+                if (have_learn) return 0;
+                have_learn = 1;
+            } else {
+                return 0;
+            }
+        }
+    }
+
+    /* save/load Africa "file" */
+    if (strncmp(p, "save Africa ", 12) == 0 ||
+        strncmp(p, "load Africa ", 12) == 0) {
+        p = j_skip_ws(p + 12);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* load_csv X, Y "file" n */
+    if (strncmp(p, "load_csv ", 9) == 0) {
+        p += 9;
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ',') return 0;
+        p = j_skip_ws(p + 1);
+        if (!j_ident(&p)) return 0;
+        p = j_skip_ws(p);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        long n;
+        if (!j_int(&p, 1, MAX_CSV_COLS, &n)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* load_vocab "file" */
+    if (strncmp(p, "load_vocab ", 11) == 0) {
+        p = j_skip_ws(p + 11);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* train_chars "file" epochs=N lr=F */
+    if (strncmp(p, "train_chars ", 12) == 0) {
+        p = j_skip_ws(p + 12);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        long ep;
+        if (strncmp(p, "epochs=", 7) != 0) return 0;
+        p += 7;
+        if (!j_int(&p, 1, 1000000, &ep)) return 0;
+        p = j_skip_ws(p);
+        if (strncmp(p, "lr=", 3) != 0) return 0;
+        p += 3;
+        if (!j_pos_float(&p, 0.0)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* score_chars "file" */
+    if (strncmp(p, "score_chars ", 12) == 0) {
+        p = j_skip_ws(p + 12);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* draft Africa lines=N [best_of=K] [temperature=F] [top_k=K]
+     *           [repeat_penalty=F] [seed=S] [prompt="..."] */
+    if (strncmp(p, "draft Africa", 12) == 0) {
+        p += 12;
+        int have[7] = {0, 0, 0, 0, 0, 0, 0};
+        for (;;) {
+            p = j_skip_ws(p);
+            if (*p == '\0') return 1;
+            char key[32];
+            int kl = 0;
+            while (*p != '\0' && *p != '=' && kl < 31) key[kl++] = *p++;
+            key[kl] = '\0';
+            if (*p != '=') return 0;
+            p = j_skip_ws(p + 1);
+            if (*p == '"') {
+                if (strcmp(key, "prompt") != 0 || have[6]) return 0;
+                if (!j_quoted(&p)) return 0;
+                have[6] = 1;
+                continue;
+            }
+            if (strcmp(key, "lines") == 0) {
+                long v;
+                if (!j_int(&p, 1, 64, &v) || have[0]) return 0;
+                have[0] = 1;
+            } else if (strcmp(key, "best_of") == 0) {
+                long v;
+                if (!j_int(&p, 1, 8, &v) || have[1]) return 0;
+                have[1] = 1;
+            } else if (strcmp(key, "top_k") == 0) {
+                long v;
+                if (!j_int(&p, 0, GEN_CHARS_N, &v) || have[3]) return 0;
+                have[3] = 1;
+            } else if (strcmp(key, "seed") == 0) {
+                long v;
+                if (!j_int(&p, 0, 2000000000, &v) || have[5]) return 0;
+                have[5] = 1;
+            } else if (strcmp(key, "temperature") == 0) {
+                if (!j_pos_float(&p, 0.0) || have[2]) return 0;
+                have[2] = 1;
+            } else if (strcmp(key, "repeat_penalty") == 0) {
+                char* e = NULL;
+                double v = strtod(p, &e);
+                if (e == p || !(v >= 0.0) || v > 5.0 || have[4]) return 0;
+                p = e;
+                have[4] = 1;
+            } else {
+                return 0;
+            }
+        }
+    }
+
+    /* generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F]
+     *              [seed=S] [prompt="..."] */
+    if (strncmp(p, "generate Africa", 15) == 0) {
+        p += 15;
+        int have[6] = {0, 0, 0, 0, 0, 0}; /* len,temp,k,rp,seed,prompt */
+        for (;;) {
+            p = j_skip_ws(p);
+            if (*p == '\0') return 1;
+            char key[32];
+            int kl = 0;
+            while (*p != '\0' && *p != '=' && kl < 31) key[kl++] = *p++;
+            key[kl] = '\0';
+            if (*p != '=') return 0;
+            p = j_skip_ws(p + 1);
+            if (*p == '"') {
+                if (strcmp(key, "prompt") != 0 || have[5]) return 0;
+                if (!j_quoted(&p)) return 0;
+                have[5] = 1;
+                continue;
+            }
+            if (strcmp(key, "length") == 0) {
+                long v;
+                if (!j_int(&p, 1, MAX_GEN_OUT, &v) || have[0]) return 0;
+                have[0] = 1;
+            } else if (strcmp(key, "top_k") == 0) {
+                long v;
+                if (!j_int(&p, 0, GEN_CHARS_N, &v) || have[2]) return 0;
+                have[2] = 1;
+            } else if (strcmp(key, "seed") == 0) {
+                long v;
+                if (!j_int(&p, 0, 2000000000, &v) || have[3]) return 0;
+                have[3] = 1;
+            } else if (strcmp(key, "temperature") == 0) {
+                if (!j_pos_float(&p, 0.0) || have[1]) return 0;
+                have[1] = 1;
+            } else if (strcmp(key, "repeat_penalty") == 0) {
+                char* e = NULL;
+                double v = strtod(p, &e);
+                if (e == p || !(v >= 0.0) || v > 5.0 || have[4]) return 0;
+                p = e;
+                have[4] = 1;
+            } else {
+                return 0;
+            }
+        }
+    }
+
+    /* export_web / export_site "target" key="value" ...
+     * Shape-level check: the commands enforce option semantics. */
+    if (strncmp(p, "export_web ", 11) == 0 ||
+        strncmp(p, "export_site ", 12) == 0) {
+        p += (strncmp(p, "export_web ", 11) == 0) ? 11 : 12;
+        p = j_skip_ws(p);
+        if (!j_quoted(&p)) return 0;
+        for (;;) {
+            p = j_skip_ws(p);
+            if (*p == '\0') return 1;
+            char key[32];
+            int kl = 0;
+            while (*p != '\0' && *p != '=' && kl < 31) key[kl++] = *p++;
+            key[kl] = '\0';
+            if (*p != '=') return 0;
+            p = j_skip_ws(p + 1);
+            if (!j_quoted(&p)) return 0;
+            if (strcmp(key, "title") != 0 && strcmp(key, "tagline") != 0 &&
+                strcmp(key, "theme") != 0 && strcmp(key, "layout") != 0 &&
+                strcmp(key, "accent") != 0 && strcmp(key, "button") != 0 &&
+                strcmp(key, "link") != 0 && strcmp(key, "link_text") != 0 &&
+                strcmp(key, "labels") != 0 &&
+                strcmp(key, "input_labels") != 0)
+                return 0;
+        }
+    }
+
+    return 0; /* unknown command */
+}
+
+/* judge "<file>" -- static syntax audit of a .anaf file: prints every
+ * invalid line, then the valid rate. Never executes anything. */
+static void judge_cmd(char* line, int line_num) {
+    char* q1 = strchr(line, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: judge \"<file>\"");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0')
+        fail(line_num, "empty filename");
+
+    FILE* f = fopen(filename, "r");
+    if (f == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open '%s' for judging", filename);
+        fail(line_num, msg);
+    }
+
+    char buf[MAX_LINE];
+    long total = 0, bad = 0, lineno = 0;
+    while (fgets(buf, sizeof(buf), f) != NULL) {
+        lineno++;
+        total++;
+        if (!anaf_line_valid(buf)) {
+            bad++;
+            char show[MAX_LINE];
+            snprintf(show, sizeof(show), "%s", buf);
+            trim(show);
+            printf("[judge] line %ld: INVALID -- %.120s%s\n", lineno, show,
+                   strlen(show) > 120 ? "..." : "");
+        }
+    }
+    fclose(f);
+
+    if (total == 0)
+        fail(line_num, "file contained no lines");
+    printf("[judge] %ld lines: %ld valid, %ld invalid (%.1f%% valid)\n",
+           total, total - bad, bad, 100.0 * (double)(total - bad) / (double)total);
+}
+
+/* draft Africa lines=N [best_of=K] [temperature=F] [top_k=K]
+ *            [repeat_penalty=F] [seed=S] [prompt="..."]
+ *
+ * Validity-gated generation (v0.10): sample K candidate programs (each
+ * up to N lines, stopping at line boundaries), judge every line with the
+ * static syntax checker, and print the best candidate with per-line
+ * verdicts. Candidate k uses seed + k*7919 -- deterministic overall. */
+static void draft_cmd(char* line, int line_num) {
+    char* p = line + 12; /* skip "draft Africa" */
+    int max_lines = 8;
+    int best_of = 4;
+    double temperature = 0.9;
+    int top_k = 6;
+    double repeat_penalty = 1.5;
+    unsigned int seed = 3u;
+    char prompt[256] = "";
+    int have_prompt = 0;
+
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+
+        char key[32];
+        int klen = 0;
+        while (*p != '\0' && *p != '=' && klen < 31) key[klen++] = *p++;
+        key[klen] = '\0';
+        if (*p != '=')
+            fail(line_num, "expected '=' in draft option");
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+
+        if (*p == '"') {
+            p++;
+            char* val_end = strchr(p, '"');
+            if (val_end == NULL)
+                fail(line_num, "unterminated draft option value");
+            int vlen = (int)(val_end - p);
+            if (strcmp(key, "prompt") != 0)
+                fail(line_num, "only prompt takes a quoted value");
+            copy_field(prompt, (int)sizeof(prompt), p, vlen, "prompt", line_num);
+            have_prompt = 1;
+            p = val_end + 1;
+            continue;
+        }
+
+        char* endp = NULL;
+        if (strcmp(key, "lines") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 1 || v > 64)
+                fail(line_num, "lines must be 1..64");
+            max_lines = (int)v;
+        } else if (strcmp(key, "best_of") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 1 || v > 8)
+                fail(line_num, "best_of must be 1..8");
+            best_of = (int)v;
+        } else if (strcmp(key, "temperature") == 0) {
+            double v = strtod(p, &endp);
+            if (endp == p || !(v > 0.0) || v > 5.0)
+                fail(line_num, "temperature must be in (0, 5]");
+            temperature = v;
+        } else if (strcmp(key, "top_k") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 0 || v > GEN_CHARS_N)
+                fail(line_num, "top_k must be 0 (off) .. 64");
+            top_k = (int)v;
+        } else if (strcmp(key, "repeat_penalty") == 0) {
+            double v = strtod(p, &endp);
+            if (endp == p || !(v >= 0.0) || v > 5.0)
+                fail(line_num, "repeat_penalty must be in [0, 5] (0 = off)");
+            repeat_penalty = v;
+        } else if (strcmp(key, "seed") == 0) {
+            long v = strtol(p, &endp, 10);
+            if (endp == p || v < 0 || v > 2000000000)
+                fail(line_num, "seed must be 0..2000000000");
+            seed = (unsigned int)v;
+        } else {
+            fail(line_num, "unknown draft option "
+                           "(lines, best_of, temperature, top_k, "
+                           "repeat_penalty, seed, prompt)");
+        }
+        if (*endp != '\0' && !isspace((unsigned char)*endp))
+            fail(line_num, "trailing garbage in a draft option value");
+        p = endp;
+    }
+
+    gen_check_model("draft", line_num);
+
+    static char buf[MAX_GEN_OUT + 1];
+    static char best[MAX_GEN_OUT + 1];
+    long best_valid = -1, best_total = 0, best_code_valid = 0, best_code_total = 0;
+    double best_score = -1.0;
+    int best_k = 0;
+
+    for (int k = 0; k < best_of; k++) {
+        GenOpts o;
+        o.temperature = temperature;
+        o.top_k = top_k;
+        o.repeat_penalty = repeat_penalty;
+        o.seed = seed + (unsigned int)k * 7919u;
+        o.prompt = prompt;
+        o.have_prompt = have_prompt;
+        o.max_newlines = max_lines;
+
+        int n = gen_sample(buf, (int)sizeof(buf), MAX_GEN_OUT, &o);
+        buf[n] = '\0';
+
+        long total = 0, valid = 0, code_total = 0, code_valid = 0;
+        const char* s = buf;
+        while (*s != '\0') {
+            const char* nl = strchr(s, '\n');
+            char lbuf[MAX_LINE];
+            int ll = (nl != NULL) ? (int)(nl - s) : (int)strlen(s);
+            if (ll >= MAX_LINE) ll = MAX_LINE - 1;
+            memcpy(lbuf, s, (size_t)ll);
+            lbuf[ll] = '\0';
+            int v = anaf_line_valid(lbuf);
+            total++;
+            if (v) valid++;
+            /* Code lines = non-blank, non-comment. Comment-only candidates
+             * must not be able to game the gate. */
+            char tshow[MAX_LINE];
+            snprintf(tshow, sizeof(tshow), "%s", lbuf);
+            trim(tshow);
+            if (tshow[0] != '\0' && strncmp(tshow, "//", 2) != 0) {
+                code_total++;
+                if (v) code_valid++;
+            }
+            if (nl == NULL) break;
+            s = nl + 1;
+        }
+
+        /* Ranking: a candidate WITH code lines always outranks a
+         * comment-only one (the +2.0 head start), because comment spam
+         * must not win the gate. Among code candidates, rank by the
+         * non-comment valid rate; comment-only candidates fall back to
+         * the overall valid rate. */
+        double score = (code_total > 0)
+            ? (2.0 + (double)code_valid / (double)code_total)
+            : ((double)valid / (double)(total > 0 ? total : 1));
+        if (best_valid < 0 || score > best_score) {
+            best_valid = valid;
+            best_total = total;
+            best_code_valid = code_valid;
+            best_code_total = code_total;
+            best_score = score;
+            best_k = k;
+            memcpy(best, buf, (size_t)n + 1);
+        }
+    }
+
+    printf("[Africa] draft: best_of=%d candidates (up to %d lines each), "
+           "seed=%u, temperature=%.2f, top_k=%d\n",
+           best_of, max_lines, seed, temperature, top_k);
+    printf("[Africa] best candidate #%d (seed %u): %ld/%ld lines valid, "
+           "%ld/%ld non-comment lines valid\n",
+           best_k, seed + (unsigned int)best_k * 7919u,
+           best_valid, best_total, best_code_valid, best_code_total);
+
+    const char* s = best;
+    long ln = 0;
+    while (*s != '\0') {
+        const char* nl = strchr(s, '\n');
+        char lbuf[MAX_LINE];
+        int ll = (nl != NULL) ? (int)(nl - s) : (int)strlen(s);
+        if (ll >= MAX_LINE) ll = MAX_LINE - 1;
+        memcpy(lbuf, s, (size_t)ll);
+        lbuf[ll] = '\0';
+        ln++;
+        printf("  %2ld %s | %s\n", ln, anaf_line_valid(lbuf) ? "ok " : "BAD",
+               lbuf);
+        if (nl == NULL) break;
+        s = nl + 1;
+    }
+
+    if (best_code_total > 0 && best_code_valid < best_code_total)
+        printf("[africa] honest note: not every code line parses yet -- the "
+               "model is still learning syntax; more training (or a prompt "
+               "to warm the state) raises the valid rate\n");
+    else if (best_code_total > 0)
+        printf("[africa] every CODE line of the best candidate parses as "
+               "valid .anaf syntax -- save it as a .anaf file and run it\n");
+    else
+        printf("[africa] the candidate contains no code lines to judge "
+               "(only blanks/comments)\n");
+}
+
+/* ------------------------------------------------------------------ */
 /*  Interactive conversation (v0.5)                                     */
 /*                                                                      */
 /*  chat Africa                                                          */
@@ -1808,19 +4260,36 @@ static void execute_line(char* line, int line_num) {
         if (n_dims < 2)
             fail(line_num, "topology needs at least [in -> out]");
 
-        /* Optional activation keyword after the closing bracket */
+        /* Optional keywords after the closing bracket: an activation
+         * (sigmoid|relu|tanh) and/or `ce` (softmax cross-entropy head for
+         * character models, v0.10). Either order, no duplicates. */
         char* rest = close + 1;
         trim(rest);
         Activation act = ACT_SIGMOID;
-        if (rest[0] != '\0') {
-            if (strcmp(rest, "sigmoid") == 0)      act = ACT_SIGMOID;
-            else if (strcmp(rest, "relu") == 0)    act = ACT_RELU;
-            else if (strcmp(rest, "tanh") == 0)    act = ACT_TANH;
-            else
-                fail(line_num, "unknown activation (use sigmoid, relu, or tanh)");
+        int ce = 0;
+        int have_act = 0, have_ce = 0;
+        char* opt = strtok(rest, " \t");
+        while (opt != NULL) {
+            if (strcmp(opt, "sigmoid") == 0 || strcmp(opt, "relu") == 0 ||
+                strcmp(opt, "tanh") == 0) {
+                if (have_act)
+                    fail(line_num, "duplicate activation keyword in init");
+                act = (strcmp(opt, "sigmoid") == 0) ? ACT_SIGMOID
+                    : (strcmp(opt, "relu") == 0) ? ACT_RELU : ACT_TANH;
+                have_act = 1;
+            } else if (strcmp(opt, "ce") == 0) {
+                if (have_ce)
+                    fail(line_num, "duplicate 'ce' keyword in init");
+                ce = 1;
+                have_ce = 1;
+            } else {
+                fail(line_num, "unknown init option "
+                               "(use sigmoid, relu, tanh, and/or ce)");
+            }
+            opt = strtok(NULL, " \t");
         }
 
-        init_africa(dims, n_dims, act, line_num);
+        init_africa(dims, n_dims, act, ce, line_num);
         return;
     }
 
@@ -2098,8 +4567,9 @@ static void execute_line(char* line, int line_num) {
 
         /* Validate the file before trusting it */
         if (loaded.magic != BRAIN_MAGIC || loaded.version != BRAIN_VERSION)
-            fail(line_num, "not a compatible brain file (v0.1/v0.2 brains are "
-                           "incompatible -- retrain and re-save)");
+            fail(line_num, "not a compatible brain file (the format is "
+                           "versioned -- older brains are superseded: "
+                           "retrain and re-save)");
         if (!loaded.initialized ||
             loaded.n_dims < 2 || loaded.n_dims > MAX_TRANS + 1)
             fail(line_num, "file is not a valid Africa brain");
@@ -2108,6 +4578,8 @@ static void execute_line(char* line, int line_num) {
                 fail(line_num, "file is not a valid Africa brain (layer size out of range)");
         if (loaded.activation < ACT_SIGMOID || loaded.activation > ACT_TANH)
             fail(line_num, "file is not a valid Africa brain (unknown activation)");
+        if (loaded.ce_head != 0 && loaded.ce_head != 1)
+            fail(line_num, "file is not a valid Africa brain (bad ce_head)");
 
         /* Sanity-check every persisted double in the used regions:
          * corruption must never reach training or inference. */
@@ -2119,12 +4591,13 @@ static void execute_line(char* line, int line_num) {
         }
 
         africa = loaded;
-        printf("[Africa] loaded weights from '%s' [%d -> %d -> %d] (%s)\n",
+        printf("[Africa] loaded weights from '%s' [%d -> %d -> %d] (%s%s)\n",
                q1 + 1,
                africa.dims[0],
                (africa.n_dims > 2) ? africa.dims[1] : 0,
                africa.dims[africa.n_dims - 1],
-               act_name((Activation)africa.activation));
+               act_name((Activation)africa.activation),
+               africa.ce_head ? ", CE head" : "");
         return;
     }
 
@@ -2177,6 +4650,42 @@ static void execute_line(char* line, int line_num) {
     /* export_web "<file>" title="..." ... */
     if (strncmp(line, "export_web ", 11) == 0) {
         export_web_cmd(line, line_num);
+        return;
+    }
+
+    /* export_site "<dir>" title="..." ... -- full website (v0.8) */
+    if (strncmp(line, "export_site ", 12) == 0) {
+        export_site_cmd(line, line_num);
+        return;
+    }
+
+    /* train_chars "<corpus>" epochs=N lr=F -- character LM training (v0.9) */
+    if (strncmp(line, "train_chars ", 12) == 0) {
+        train_chars_cmd(line, line_num);
+        return;
+    }
+
+    /* generate Africa length=N ... -- seeded sampling (v0.9) */
+    if (strncmp(line, "generate Africa", 15) == 0) {
+        generate_cmd(line, line_num);
+        return;
+    }
+
+    /* score_chars "<file>" -- held-out next-char accuracy (v0.9) */
+    if (strncmp(line, "score_chars ", 12) == 0) {
+        score_chars_cmd(line, line_num);
+        return;
+    }
+
+    /* judge "<file>" -- static syntax audit, never executes (v0.10) */
+    if (strncmp(line, "judge ", 6) == 0) {
+        judge_cmd(line, line_num);
+        return;
+    }
+
+    /* draft Africa lines=N ... -- validity-gated generation (v0.10) */
+    if (strncmp(line, "draft Africa", 12) == 0) {
+        draft_cmd(line, line_num);
         return;
     }
 

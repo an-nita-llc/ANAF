@@ -27,6 +27,19 @@ accepted (CC0, CC-BY 4.0, public domain, MIT).
 - **License:** Public domain (Fisher, 1936; seaborn-data mirror)
 - **Files:** iris.csv (raw), iris_onehot.csv (one-hot targets)
 
+## annita_africa source corpus (self-generated)
+
+- **Source:** every `.anaf` file in this repository, concatenated in
+  deterministic sorted-path order by `tools/build_corpus.ps1` (LF endings,
+  no BOM; the engine case-folds and maps unknown characters to space).
+- **Generated:** 2026-12-30
+- **License:** GPLv3 (same as the repository -- self-generated, no
+  third-party content; the open-license list above covers external data)
+- **Files:** anaf_corpus.txt (~17K characters; the engine caps corpora at
+  32,768 -- the builder fails closed if the repo outgrows the cap)
+
 ---
 *Re-run "powershell -ExecutionPolicy Bypass -File tools\fetch_data.ps1"
-to refresh the Open-Meteo and World Bank data.*
+to refresh the Open-Meteo and World Bank data, or
+"powershell -ExecutionPolicy Bypass -File tools\build_corpus.ps1"
+to rebuild the .anaf source corpus after adding language files.*
