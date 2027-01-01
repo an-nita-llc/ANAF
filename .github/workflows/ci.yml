@@ -88,7 +88,7 @@ jobs:
           test -s docs/site.css
           test -s docs/site.js
           test -s docs/anaf_qa.w5
-          head -c 4 docs/anaf_qa.w5 | grep -q "ANAF"
+          head -c 4 docs/anaf_qa.w5 | grep -q "FANA"
           grep -q "parseV5" docs/site.js
           grep -q "anaf_qa.w5" docs/chat.html
           grep -q 'id="splash"' docs/index.html
