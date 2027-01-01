@@ -4432,7 +4432,8 @@ static int anaf_line_valid(const char* raw) {
      * Shape-level check: the commands enforce option semantics. */
     if (strncmp(p, "export_web ", 11) == 0 ||
         strncmp(p, "export_site ", 12) == 0) {
-        p += (strncmp(p, "export_web ", 11) == 0) ? 11 : 12;
+        int is_site = (strncmp(p, "export_site ", 12) == 0);
+        p += is_site ? 12 : 11;
         p = j_skip_ws(p);
         if (!j_quoted(&p)) return 0;
         for (;;) {
@@ -4450,7 +4451,8 @@ static int anaf_line_valid(const char* raw) {
                 strcmp(key, "accent") != 0 && strcmp(key, "button") != 0 &&
                 strcmp(key, "link") != 0 && strcmp(key, "link_text") != 0 &&
                 strcmp(key, "labels") != 0 &&
-                strcmp(key, "input_labels") != 0)
+                strcmp(key, "input_labels") != 0 &&
+                !(is_site && strcmp(key, "shard") == 0))
                 return 0;
         }
     }
