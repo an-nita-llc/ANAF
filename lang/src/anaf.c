@@ -5221,8 +5221,12 @@ static int v5_load(const char* path, int* quant_out, char* err, int err_size) {
         snprintf(err, (size_t)err_size, "file is not a valid Africa brain (header)");
         return 0;
     }
-    for (int i = 0; i < n_dims; i++)
-        if (dims[i] < 1 || dims[i] > MAX_DIM) {
+    /* Every dims slot is validated, not just the used ones: unused slots
+     * must be 0 (the writer memsets the header), so bit-flips anywhere in
+     * the header are rejected, not just in the regions we happen to read. */
+    for (int i = 0; i < MAX_TRANS + 1; i++)
+        if (dims[i] < 0 || dims[i] > MAX_DIM ||
+            (i < n_dims && dims[i] < 1)) {
             fclose(f);
             snprintf(err, (size_t)err_size,
                      "file is not a valid Africa brain (layer size out of range)");
