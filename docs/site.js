@@ -86,6 +86,58 @@ if(se)se.addEventListener('click',hideSplash);
 if(splash)setTimeout(hideSplash,reduced?150:1250);
 if(!splash)maybeOnboard();
 
+/* ---- v0.12: sharded brain runtime (shared parser) ----
+   * parseV5 reads a v5 brain file (magic/version/quant/topology) and
+   * dequantizes f32/q8/q4 blocks in JavaScript. Pages fetch their
+   * brain shards and swap the live weights client-side -- the exact
+   * machinery that scales to 1M+ parameter shards. Exposed on window
+   * for the AI page's playground. */
+  function parseV5(buf){
+    var dv=new DataView(buf);
+    if(dv.getUint32(0,true)!==0x414E4146)throw new Error('bad magic');
+    if(dv.getUint32(4,true)!==5)throw new Error('bad version');
+    var quant=dv.getUint8(8);
+    var inited=dv.getInt32(12,true);
+    var actN=dv.getInt32(16,true);
+    var nDims=dv.getInt32(24,true);
+    var dims=[];for(var i=0;i<9;i++)dims.push(dv.getInt32(28+4*i,true));
+    if(!inited||nDims<2||nDims>9)throw new Error('bad header');
+    for(var d=0;d<nDims;d++)if(dims[d]<1||dims[d]>512)throw new Error('bad dims');
+    var act=actN===1?'relu':actN===2?'tanh':'sigmoid';
+    var off=64;
+    function block(n,q){
+      var out=new Array(n);
+      if(q===0){for(var i=0;i<n;i++){out[i]=dv.getFloat32(off,true);off+=4;}return out;}
+      var groups=Math.ceil(n/32);
+      for(var g=0;g<groups;g++){
+        var scale=dv.getFloat32(off,true);off+=4;
+        for(var i=0;i<32&&g*32+i<n;i++){
+          var qv;
+          if(q===1)qv=dv.getUint8(off+i)-128;
+          else{var by=dv.getUint8(off+(i>>1));qv=(i&1)?((by>>4)&15):(by&15);qv-=8;}
+          out[g*32+i]=qv*scale;
+        }
+        off+=(q===1?32:16);
+      }
+      return out;
+    }
+    var w=[],B=[];
+    for(var t=0;t<nDims-1;t++){
+      var n=dims[t]*dims[t+1];
+      var flat=block(n,quant),rows=dims[t],cols=dims[t+1];
+      var mat=new Array(rows);
+      for(var i=0;i<rows;i++){mat[i]=new Array(cols);for(var j=0;j<cols;j++)mat[i][j]=flat[i*cols+j];}
+      w.push(mat);
+      var bias=[];for(var j=0;j<cols;j++){bias.push(dv.getFloat32(off,true));off+=4;}
+      B.push(bias);
+    }
+    if(nDims>=3){block(dims[1]*dims[1],quant);off+=4*dims[1];}
+    var params=0;for(var t=0;t<w.length;t++)params+=dims[t]*dims[t+1]+dims[t+1];
+    var qn=quant===1?'q8':quant===2?'q4':'f32';
+    return {topo:dims.slice(0,nDims),act:act,w:w,b:B,params:params,quant:qn};
+  }
+  window.anafParseV5=parseV5;
+
 /* ---- chat: QA over the baked brain ---- */
 var D=window.ANAF_CHAT;
 var log=document.getElementById('chatLog');
@@ -170,50 +222,6 @@ if(D&&log){
    * client-side -- the exact machinery that scales to 1M+ parameter
    * shards (same format, bigger files). Any failure leaves the baked
    * brain active, so offline-first still holds. */
-  function parseV5(buf){
-    var dv=new DataView(buf);
-    if(dv.getUint32(0,true)!==0x414E4146)throw new Error('bad magic');
-    if(dv.getUint32(4,true)!==5)throw new Error('bad version');
-    var quant=dv.getUint8(8);
-    var inited=dv.getInt32(12,true);
-    var actN=dv.getInt32(16,true);
-    var nDims=dv.getInt32(24,true);
-    var dims=[];for(var i=0;i<9;i++)dims.push(dv.getInt32(28+4*i,true));
-    if(!inited||nDims<2||nDims>9)throw new Error('bad header');
-    for(var d=0;d<nDims;d++)if(dims[d]<1||dims[d]>512)throw new Error('bad dims');
-    var act=actN===1?'relu':actN===2?'tanh':'sigmoid';
-    var off=64;
-    function block(n,q){
-      var out=new Array(n);
-      if(q===0){for(var i=0;i<n;i++){out[i]=dv.getFloat32(off,true);off+=4;}return out;}
-      var groups=Math.ceil(n/32);
-      for(var g=0;g<groups;g++){
-        var scale=dv.getFloat32(off,true);off+=4;
-        for(var i=0;i<32&&g*32+i<n;i++){
-          var qv;
-          if(q===1)qv=dv.getUint8(off+i)-128;
-          else{var by=dv.getUint8(off+(i>>1));qv=(i&1)?((by>>4)&15):(by&15);qv-=8;}
-          out[g*32+i]=qv*scale;
-        }
-        off+=(q===1?32:16);
-      }
-      return out;
-    }
-    var w=[],B=[];
-    for(var t=0;t<nDims-1;t++){
-      var n=dims[t]*dims[t+1];
-      var flat=block(n,quant),rows=dims[t],cols=dims[t+1];
-      var mat=new Array(rows);
-      for(var i=0;i<rows;i++){mat[i]=new Array(cols);for(var j=0;j<cols;j++)mat[i][j]=flat[i*cols+j];}
-      w.push(mat);
-      var bias=[];for(var j=0;j<cols;j++){bias.push(dv.getFloat32(off,true));off+=4;}
-      B.push(bias);
-    }
-    if(nDims>=3){block(dims[1]*dims[1],quant);off+=4*dims[1];}
-    var params=0;for(var t=0;t<w.length;t++)params+=dims[t]*dims[t+1]+dims[t+1];
-    var qn=quant===1?'q8':quant===2?'q4':'f32';
-    return {topo:dims.slice(0,nDims),act:act,w:w,b:B,params:params,quant:qn};
-  }
   if(D.shard){
     fetch(D.shard).then(function(r){
       if(!r.ok)throw new Error('shard fetch failed');
@@ -224,6 +232,48 @@ if(D&&log){
       D.topo=v.topo;D.act=v.act;D.w=v.w;D.b=v.b;
       addMsg('ai',escH('Sharded brain loaded: '+D.shard+' ('+v.params+' parameters, '+v.quant+') -- the forward pass now runs from the fetched file.'));
     }).catch(function(){/* offline or missing shard: the baked brain stays active */});
+  }
+  /* ---- v0.12.1: the 1M-parameter iris brain, served as a shard ---- */
+  var irisGo=document.getElementById('irisGo');
+  if(irisGo){
+    var irisLabels=['setosa','versicolor','virginica'];
+    function isigmoid(z){if(z<-45)return 0;if(z>45)return 1;return 1/(1+Math.exp(-z));}
+    var irisBrain=null;
+    fetch('anaf_iris.w5').then(function(r){
+      if(!r.ok)throw new Error('fetch failed');
+      return r.arrayBuffer();
+    }).then(function(buf){
+      irisBrain=parseV5(buf);
+      document.getElementById('irisStatus').textContent='shard loaded: '+irisBrain.params+' parameters ('+irisBrain.quant+')';
+    }).catch(function(){
+      document.getElementById('irisStatus').textContent='anaf_iris.w5 not found -- run africa/models/bench/scale_1m.anaf to regenerate it';
+    });
+    irisGo.addEventListener('click',function(){
+      var x=[];
+      for(var i=0;i<4;i++){
+        var v=parseFloat(document.getElementById('iris'+i).value);
+        if(!isFinite(v)){document.getElementById('irisResult').innerHTML='<span class=\'err\'>Enter all four measurements.</span>';return;}
+        x.push(v);
+      }
+      if(!irisBrain){document.getElementById('irisResult').innerHTML='<span class=\'err\'>Brain shard not loaded yet.</span>';return;}
+      var a=x;
+      for(var t=0;t<irisBrain.w.length;t++){
+        var z=new Array(irisBrain.topo[t+1]);
+        for(var j=0;j<irisBrain.topo[t+1];j++){
+          var s=irisBrain.b[t][j];
+          for(var i=0;i<irisBrain.topo[t];i++)s+=a[i]*irisBrain.w[t][i][j];
+          z[j]=isigmoid(s);
+        }
+        a=z;
+      }
+      var best=0;for(var j=1;j<a.length;j++)if(a[j]>a[best])best=j;
+      var html='<strong>'+irisLabels[best]+'</strong>';
+      for(var j=0;j<a.length;j++){
+        var pct=(a[j]*100).toFixed(1);
+        html+="<div class='irow'><span class='ilab'>"+irisLabels[j]+"</span><div class='bar'><div class='fill' style='width:"+pct+"%'></div></div><span class='conf-pct'>"+pct+"%</span></div>";
+      }
+      document.getElementById('irisResult').innerHTML=html;
+    });
   }
 }
 })();

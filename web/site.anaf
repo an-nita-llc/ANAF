@@ -32,3 +32,13 @@ train Africa(questions, answers) epochs=12000 lr=0.1
 load_vocab "africa/datasets/qa/africa_qa.vocab"
 
 export_site "docs" title="anaf" tagline="A tiny neural network built from scratch. anaf answers questions in words, entirely in your browser -- no cloud, no login, no frameworks." link="https://github.com/an-nita-llc/ANAF" link_text="View on GitHub" shard="anaf_qa.w5"
+
+// ---- second brain: 1M-parameter iris classifier, served as a shard ----
+
+init Africa [4 -> 512 -> 512 -> 512 -> 512 -> 3] relu
+
+load_csv inputs, targets "africa/datasets/iris_onehot.csv" 4
+
+train Africa(inputs, targets) epochs=100 lr=0.05
+
+save Africa "docs/anaf_iris.w5" quant=q4

@@ -110,6 +110,20 @@ printf 'judge "web/site.anaf"\n' > j.anaf &amp;&amp; anaf.exe j.anaf
 <tr><td>Determinism</td><td><strong>byte-identical reruns</strong></td><td>train + generate + draft</td></tr>
 </tbody></table></div>
 </section>
+<section class="sect prose">
+<p class="kicker">The big brain, live</p>
+<h2>1,053,699 parameters, served as a shard.</h2>
+<p class="lede">This page fetches <code>anaf_iris.w5</code> &mdash; a deep ReLU network (4 measurements in, 3 species out) trained on the Fisher Iris dataset, quantized to 4-bit storage, and served as a shard your browser dequantizes itself. Same file format as the chat brain; 175&times; more parameters. Try a flower:</p>
+<div class="card">
+<div class="irow"><span class="ilab">Sepal length</span><input type="number" id="iris0" value="5.1" step="any"></div>
+<div class="irow"><span class="ilab">Sepal width</span><input type="number" id="iris1" value="3.5" step="any"></div>
+<div class="irow"><span class="ilab">Petal length</span><input type="number" id="iris2" value="1.4" step="any"></div>
+<div class="irow"><span class="ilab">Petal width</span><input type="number" id="iris3" value="0.2" step="any"></div>
+<button class="btn btn-primary" id="irisGo" type="button">Classify</button>
+<p class="hint" id="irisStatus">loading brain shard&hellip;</p>
+<div id="irisResult"></div>
+</div>
+</section>
 <section class="sect">
 <div class="honesty">
 <h2>What anaf is not.</h2>

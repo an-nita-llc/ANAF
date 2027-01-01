@@ -15,8 +15,8 @@
 #  then update the numbers printed at the end inside
 #  africa/models/qa/qa.anaf.
 #
-#  Limits enforced: <= 64 words, <= 16 answers,
-#  words + answers <= 96 CSV columns.
+#  Limits enforced (anaf.c): <= 512 words (MAX_DIM), <= 32 answers
+#  (MAX_ANSWERS), words + answers <= 512 CSV columns (MAX_CSV_COLS).
 # ============================================================
 
 $ErrorActionPreference = "Stop"
@@ -68,8 +68,50 @@ $KB = @(
     @{ a = "the sahara desert lies in north africa";
        q = @("what desert is in north africa", "name the desert in africa") },
 
+    @{ a = "liberia has fifteen counties";
+       q = @("how many counties does liberia have", "name the counties of liberia", "tell me about counties in liberia") },
+
+    @{ a = "montserrado is the most populous county of liberia and contains monrovia";
+       q = @("what is the largest county in liberia", "which county is monrovia in", "tell me about montserrado county") },
+
+    @{ a = "nimba county in northern liberia is known for iron ore mining";
+       q = @("tell me about nimba county", "where is nimba county", "what is nimba county known for") },
+
+    @{ a = "lofa county is in northern liberia and farms rice";
+       q = @("where is lofa county", "tell me about lofa county") },
+
+    @{ a = "grand bassa is a coastal county and buchanan is its capital";
+       q = @("tell me about grand bassa county", "what is the capital of grand bassa", "which county is buchanan in") },
+
+    @{ a = "kpelle bassa and vai are widely spoken local languages of liberia";
+       q = @("which local languages are spoken in liberia", "name the local languages of liberia", "tell me about local languages in liberia") },
+
+    @{ a = "the nile is the longest river in africa";
+       q = @("what is the longest river in africa", "which river is the longest in africa", "tell me about the nile river") },
+
+    @{ a = "lake piso is the largest lake in liberia";
+       q = @("what is the largest lake in liberia", "tell me about lake piso", "where is lake piso") },
+
+    @{ a = "mount wuteve is the highest point in liberia";
+       q = @("what is the highest peak in liberia", "which peak is the highest in liberia", "tell me about mount wuteve") },
+
+    @{ a = "providence island is where freed settlers landed in 1822";
+       q = @("what is providence island", "tell me about providence island", "where did the first settlers land in liberia") },
+
+    @{ a = "rubber and cocoa are major export crops of liberia";
+       q = @("what are the main crops of liberia", "what does liberia export", "tell me about farming in liberia", "is rubber grown in liberia") },
+
+    @{ a = "you are welcome -- ask me more about liberia or africa";
+       q = @("thank you", "thanks", "thank you africa") },
+
+    @{ a = "i am doing well -- every training run makes me smarter";
+       q = @("how are you", "are you okay", "how is africa today") },
+
+    @{ a = "algeria is the largest country in africa";
+       q = @("what is the largest country in africa", "which african country is the biggest", "name the biggest country in africa") },
+
     # LAST entry must be the fallback (trained on all-zero rows)
-    @{ a = "i do not know that yet -- ask about the capital flag language independence currency rivers mountains desert or say hello";
+    @{ a = "i do not know that yet -- ask about the capital flag language counties rivers mountains desert nile or say hello";
        q = @() }
 )
 
@@ -80,7 +122,9 @@ $fallbackQuestions = @(
     "quantum physics equation",
     "algebra homework problem",
     "stock market today",
-    "recipe for chocolate cake"
+    "recipe for chocolate cake",
+    "who won the football game",
+    "what is the price of bitcoin"
 )
 
 # Held-out test phrasings (NOT in the training set) -- honest
@@ -95,11 +139,23 @@ $heldOut = @(
     "which rivers are great in africa|the niger and congo rivers are great african rivers",
     "who are you tell me|hello! i am anaf",
     "describe the flag of liberia|the liberian flag is red white and blue",
-    "what is the boiling point of water|i do not know that yet"
+    "what is the boiling point of water|i do not know that yet",
+    "how many counties are in liberia|liberia has fifteen counties",
+    "tell me about montserrado|montserrado is the most populous county",
+    "what county is monrovia in|montserrado is the most populous county",
+    "name the longest river in africa|the nile is the longest river in africa",
+    "where is lake piso in liberia|lake piso is the largest lake in liberia",
+    "name the highest peak in liberia|mount wuteve is the highest point in liberia",
+    "which languages are spoken in liberia|kpelle bassa and vai are widely spoken",
+    "what did settlers land on in 1822|providence island is where freed settlers landed",
+    "does liberia grow rubber|rubber and cocoa are major export crops",
+    "thank you very much|you are welcome",
+    "are you okay today|i am doing well",
+    "what is the biggest country in africa|algeria is the largest country in africa"
 )
 
 # ---------- Guards ----------
-if ($KB.Count -gt 16) { throw "knowledge base has $($KB.Count) answers -- max is 16" }
+if ($KB.Count -gt 32) { throw "knowledge base has $($KB.Count) answers -- max is 32" }
 if ($KB[$KB.Count - 1].q.Count -ne 0) { throw "the LAST knowledge base entry must be the fallback (no question templates)" }
 
 # ---------- Build vocabulary from question words ----------
@@ -112,14 +168,14 @@ foreach ($entry in $KB) {
     }
 }
 $words = @($wordSet.Keys | Sort-Object)
-if ($words.Count -gt 64) { throw "vocabulary too large: $($words.Count) words (max 64) -- trim question templates" }
+if ($words.Count -gt 512) { throw "vocabulary too large: $($words.Count) words (max 512) -- trim question templates" }
 
 $wordMap = @{}
 for ($i = 0; $i -lt $words.Count; $i++) { $wordMap[$words[$i]] = $i }
 
 $K = $KB.Count
 $cols = $words.Count + $K
-if ($cols -gt 96) { throw "too many CSV columns: $cols (max 96)" }
+if ($cols -gt 512) { throw "too many CSV columns: $cols (max 512)" }
 
 # ---------- Write vocabulary file ----------
 $vocabPath = Join-Path $qaDir "africa_qa.vocab"

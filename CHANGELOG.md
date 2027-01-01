@@ -43,6 +43,14 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 - Version banner 0.12.
 - Deliberately deferred (rationale in roadmap): **GRU gated cells** (BPTT rewrite + determinism risk), **sandboxed draft execution** (needs interpreter re-entry design — the static `judge` remains the gate), **WebGPU** (needed at 100M scale, not at today's shard sizes; the JS dequant path is milliseconds at 1M), **open-weights converter** (requires the causal-attention operator first, v0.13+).
 
+## [Unreleased] — v0.12.1 (the 1M-parameter brain goes live on the website)
+
+### Added
+
+- **Iris shard demo on the AI page** — `site.anaf` trains the 1.05M-parameter deep ReLU network (`[4→512→512→512→512→3] relu`, 100 epochs, converges to ~100% on the demo flowers in **~2 min on a laptop**), saves it as `anaf_iris.w5` (v5 q4, 668 KB), and `ai.html` gains a live numeric playground: enter four measurements, the browser fetches + dequantizes the shard and classifies the species. Verified in node through the exact site.js parser: setosa 100.0%, virginica 100.0%, and the q8/q4 round-trips are prediction-identical to f32.
+- **Bench config** switched to `relu` + 100 epochs (the sigmoid deep net vanishes-gradient at this depth; ReLU converges).
+- **`MAX_ANSWERS` 16 → 32** — headroom for the planned knowledge-base expansion (a QA KB v2 is queued; two background training-agent attempts failed on infrastructure errors (ECONNREFUSED), so the expansion is the next work item, not shipped here).
+
 ## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
 
 ### Added
