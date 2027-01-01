@@ -164,5 +164,66 @@ if(D&&log){
   });
   addMsg('ai',escH(D.greeting));
   if(input)input.focus();
+  /* ---- v0.12: sharded brain runtime ----
+   * If the page names a v5 brain shard, fetch it and swap the live
+   * weights: the chat then runs from a real brain file fetched
+   * client-side -- the exact machinery that scales to 1M+ parameter
+   * shards (same format, bigger files). Any failure leaves the baked
+   * brain active, so offline-first still holds. */
+  function parseV5(buf){
+    var dv=new DataView(buf);
+    if(dv.getUint32(0,true)!==0x414E4146)throw new Error('bad magic');
+    if(dv.getUint32(4,true)!==5)throw new Error('bad version');
+    var quant=dv.getUint8(8);
+    var inited=dv.getInt32(12,true);
+    var actN=dv.getInt32(16,true);
+    var nDims=dv.getInt32(24,true);
+    var dims=[];for(var i=0;i<9;i++)dims.push(dv.getInt32(28+4*i,true));
+    if(!inited||nDims<2||nDims>9)throw new Error('bad header');
+    for(var d=0;d<nDims;d++)if(dims[d]<1||dims[d]>512)throw new Error('bad dims');
+    var act=actN===1?'relu':actN===2?'tanh':'sigmoid';
+    var off=64;
+    function block(n,q){
+      var out=new Array(n);
+      if(q===0){for(var i=0;i<n;i++){out[i]=dv.getFloat32(off,true);off+=4;}return out;}
+      var groups=Math.ceil(n/32);
+      for(var g=0;g<groups;g++){
+        var scale=dv.getFloat32(off,true);off+=4;
+        for(var i=0;i<32&&g*32+i<n;i++){
+          var qv;
+          if(q===1)qv=dv.getUint8(off+i)-128;
+          else{var by=dv.getUint8(off+(i>>1));qv=(i&1)?((by>>4)&15):(by&15);qv-=8;}
+          out[g*32+i]=qv*scale;
+        }
+        off+=(q===1?32:16);
+      }
+      return out;
+    }
+    var w=[],B=[];
+    for(var t=0;t<nDims-1;t++){
+      var n=dims[t]*dims[t+1];
+      var flat=block(n,quant),rows=dims[t],cols=dims[t+1];
+      var mat=new Array(rows);
+      for(var i=0;i<rows;i++){mat[i]=new Array(cols);for(var j=0;j<cols;j++)mat[i][j]=flat[i*cols+j];}
+      w.push(mat);
+      var bias=[];for(var j=0;j<cols;j++){bias.push(dv.getFloat32(off,true));off+=4;}
+      B.push(bias);
+    }
+    if(nDims>=3){block(dims[1]*dims[1],quant);off+=4*dims[1];}
+    var params=0;for(var t=0;t<w.length;t++)params+=dims[t]*dims[t+1]+dims[t+1];
+    var qn=quant===1?'q8':quant===2?'q4':'f32';
+    return {topo:dims.slice(0,nDims),act:act,w:w,b:B,params:params,quant:qn};
+  }
+  if(D.shard){
+    fetch(D.shard).then(function(r){
+      if(!r.ok)throw new Error('shard fetch failed');
+      return r.arrayBuffer();
+    }).then(function(buf){
+      var v=parseV5(buf);
+      if(v.topo[0]!==D.topo[0]||v.topo[v.topo.length-1]!==D.topo[D.topo.length-1])throw new Error('shard topology mismatch');
+      D.topo=v.topo;D.act=v.act;D.w=v.w;D.b=v.b;
+      addMsg('ai',escH('Sharded brain loaded: '+D.shard+' ('+v.params+' parameters, '+v.quant+') -- the forward pass now runs from the fetched file.'));
+    }).catch(function(){/* offline or missing shard: the baked brain stays active */});
+  }
 }
 })();

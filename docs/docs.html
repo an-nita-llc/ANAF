@@ -155,6 +155,7 @@ recurrent:     w_hh block + state (f32)</pre>
 <div class="step"><div class="step-n">1</div><h3>Script</h3><p><code>web/site.anaf</code> initializes the network, loads the CSV knowledge base, trains it, and loads the word tables.</p></div>
 <div class="step"><div class="step-n">2</div><h3>Bake</h3><p><code>export_site "docs"</code> serializes the trained weights into each page as plain numbers, and renders the info pages from the engine's own command registry and constants.</p></div>
 <div class="step"><div class="step-n">3</div><h3>Verify</h3><p>CI regenerates the site twice and diffs every byte; <code>node --check</code> validates the runtime; the judge audits every <code>.anaf</code> script in the repository.</p></div>
+<div class="step"><div class="step-n">4</div><h3>Shard</h3><p>The live brain also ships as a v5 quantized file (<code>anaf_qa.w5</code>) that the chat fetches and dequantizes in your browser &mdash; the same format and loader work at any model size, from kilobytes to the million-parameter scale.</p></div>
 </div>
 <p class="lede">No hand-written HTML exists anywhere in the pipeline. Change the engine, re-run the script, and the site changes with it &mdash; that is what &ldquo;the language builds the website&rdquo; means.</p>
 </section>

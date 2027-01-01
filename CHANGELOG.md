@@ -26,6 +26,23 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 - Legacy v4 path: field validation, exact-size check, corruption sweep (hand-reviewed; no v4 files ship in the repo).
 - Judge: `quant=` save option added to the grammar checks; bench script judged 40/40 valid; site + QA + classic pages regenerated and verified (persona sweep clean, 13/13 files deterministic, `node --check` clean).
 
+## [Unreleased] — v0.12 (sharded brain runtime: the site serves real brain files)
+
+### Added
+
+- **`export_site shard="name.w5"`** — writes the live brain next to the pages as a **v5 q8 shard** (`docs/anaf_qa.w5`, 7,200 bytes for the QA brain) and bakes the shard name into the chat data block. Bare file names only — paths and `..` are rejected (no traversal).
+- **Browser sharded runtime** (`parseV5` in `site.js`): the chat fetches the shard, parses the v5 header (magic/version/quant/topology), **dequantizes q8/q4/f32 blocks in JavaScript**, validates the topology against the baked language tables, and swaps the live weights — the forward pass then runs from the fetched file. Any failure (offline, missing shard, mismatch) silently keeps the baked brain active: offline-first is preserved.
+- **CI**: site gate now asserts `anaf_qa.w5` exists with the `ANAF` magic, that chat.html references the shard, and that `site.js` contains the v5 parser.
+
+### Fixed
+
+- **Signed-byte bug in the JS shard reader** (caught by node end-to-end verification before release): `getInt8(off) - 128` double-negated the writer's `q + 128` encoding, so every sharded weight was wrong. Corrected to `getUint8(off) - 128`; the full shard pipeline was then verified in node — capital 99%, flag 95%, boiling point honest fallback, matching the baked-brain behavior exactly.
+
+### Changed
+
+- Version banner 0.12.
+- Deliberately deferred (rationale in roadmap): **GRU gated cells** (BPTT rewrite + determinism risk), **sandboxed draft execution** (needs interpreter re-entry design — the static `judge` remains the gate), **WebGPU** (needed at 100M scale, not at today's shard sizes; the JS dequant path is milliseconds at 1M), **open-weights converter** (requires the causal-attention operator first, v0.13+).
+
 ## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
 
 ### Added

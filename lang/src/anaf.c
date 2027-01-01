@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.11"
+#define ANAF_VERSION "0.12"
 
 /* ---- Static arena limits (memory is fixed at compile time) ----
  * v0.11 raised the ceilings for million-parameter models: the brain
@@ -60,6 +60,17 @@
  * through the legacy path for backward compatibility. */
 #define BRAIN_MAGIC   0x414E4146u   /* "ANAF" */
 #define BRAIN_VERSION 5
+
+/* Brain v5 storage modes + block-quantization parameters (format
+ * section below). Defined early so export_site's brain shard can use
+ * them before the format machinery appears. */
+#define V5_QUANT_F32   0
+#define V5_QUANT_Q8    1
+#define V5_QUANT_Q4    2
+#define V5_GROUP       32
+#define V5_QMAX8       127
+#define V5_QMAX4       7
+#define V5_HEADER      64
 
 typedef enum { ACT_SIGMOID = 0, ACT_RELU = 1, ACT_TANH = 2 } Activation;
 
@@ -1504,6 +1515,9 @@ typedef struct {
     char tagline[512];
     char link[256];
     char link_text[128];
+    char shard[128];                /* v0.12: optional v5 brain shard written
+                                     * next to the pages; the chat fetches
+                                     * and dequantizes it client-side */
     char title_esc[256];
     char tagline_esc[512];
     char link_esc[256];
@@ -2049,6 +2063,67 @@ static void site_emit_js(FILE* f) {
 "  });\n"
 "  addMsg('ai',escH(D.greeting));\n"
 "  if(input)input.focus();\n"
+"  /* ---- v0.12: sharded brain runtime ----\n"
+"   * If the page names a v5 brain shard, fetch it and swap the live\n"
+"   * weights: the chat then runs from a real brain file fetched\n"
+"   * client-side -- the exact machinery that scales to 1M+ parameter\n"
+"   * shards (same format, bigger files). Any failure leaves the baked\n"
+"   * brain active, so offline-first still holds. */\n"
+"  function parseV5(buf){\n"
+"    var dv=new DataView(buf);\n"
+"    if(dv.getUint32(0,true)!==0x414E4146)throw new Error('bad magic');\n"
+"    if(dv.getUint32(4,true)!==5)throw new Error('bad version');\n"
+"    var quant=dv.getUint8(8);\n"
+"    var inited=dv.getInt32(12,true);\n"
+"    var actN=dv.getInt32(16,true);\n"
+"    var nDims=dv.getInt32(24,true);\n"
+"    var dims=[];for(var i=0;i<9;i++)dims.push(dv.getInt32(28+4*i,true));\n"
+"    if(!inited||nDims<2||nDims>9)throw new Error('bad header');\n"
+"    for(var d=0;d<nDims;d++)if(dims[d]<1||dims[d]>512)throw new Error('bad dims');\n"
+"    var act=actN===1?'relu':actN===2?'tanh':'sigmoid';\n"
+"    var off=64;\n"
+"    function block(n,q){\n"
+"      var out=new Array(n);\n"
+"      if(q===0){for(var i=0;i<n;i++){out[i]=dv.getFloat32(off,true);off+=4;}return out;}\n"
+"      var groups=Math.ceil(n/32);\n"
+"      for(var g=0;g<groups;g++){\n"
+"        var scale=dv.getFloat32(off,true);off+=4;\n"
+"        for(var i=0;i<32&&g*32+i<n;i++){\n"
+"          var qv;\n"
+"          if(q===1)qv=dv.getUint8(off+i)-128;\n"
+"          else{var by=dv.getUint8(off+(i>>1));qv=(i&1)?((by>>4)&15):(by&15);qv-=8;}\n"
+"          out[g*32+i]=qv*scale;\n"
+"        }\n"
+"        off+=(q===1?32:16);\n"
+"      }\n"
+"      return out;\n"
+"    }\n"
+"    var w=[],B=[];\n"
+"    for(var t=0;t<nDims-1;t++){\n"
+"      var n=dims[t]*dims[t+1];\n"
+"      var flat=block(n,quant),rows=dims[t],cols=dims[t+1];\n"
+"      var mat=new Array(rows);\n"
+"      for(var i=0;i<rows;i++){mat[i]=new Array(cols);for(var j=0;j<cols;j++)mat[i][j]=flat[i*cols+j];}\n"
+"      w.push(mat);\n"
+"      var bias=[];for(var j=0;j<cols;j++){bias.push(dv.getFloat32(off,true));off+=4;}\n"
+"      B.push(bias);\n"
+"    }\n"
+"    if(nDims>=3){block(dims[1]*dims[1],quant);off+=4*dims[1];}\n" /* w_hh: unused by the stateless QA pass */
+"    var params=0;for(var t=0;t<w.length;t++)params+=dims[t]*dims[t+1]+dims[t+1];\n"
+"    var qn=quant===1?'q8':quant===2?'q4':'f32';\n"
+"    return {topo:dims.slice(0,nDims),act:act,w:w,b:B,params:params,quant:qn};\n"
+"  }\n"
+"  if(D.shard){\n"
+"    fetch(D.shard).then(function(r){\n"
+"      if(!r.ok)throw new Error('shard fetch failed');\n"
+"      return r.arrayBuffer();\n"
+"    }).then(function(buf){\n"
+"      var v=parseV5(buf);\n"
+"      if(v.topo[0]!==D.topo[0]||v.topo[v.topo.length-1]!==D.topo[D.topo.length-1])throw new Error('shard topology mismatch');\n"
+"      D.topo=v.topo;D.act=v.act;D.w=v.w;D.b=v.b;\n"
+"      addMsg('ai',escH('Sharded brain loaded: '+D.shard+' ('+v.params+' parameters, '+v.quant+') -- the forward pass now runs from the fetched file.'));\n"
+"    }).catch(function(){/* offline or missing shard: the baked brain stays active */});\n"
+"  }\n"
 "}\n"
 "})();\n", f);
 }
@@ -2882,6 +2957,11 @@ static void site_emit_chat(FILE* f, const SiteBranding* b) {
         fprintf(f, "%s\"%s\"", (i > 0) ? ",\n" : "", aesc);
     }
     fprintf(f, "\n],\nfloor: 0.30,\n");
+    if (b->shard[0] != '\0') {
+        char sesc[160];
+        js_escape(b->shard, sesc, (int)sizeof(sesc));
+        fprintf(f, "shard: \"%s\",\n", sesc);
+    }
     fputs("hint: \"I do not know those words -- try: capital, flag, language, "
           "independence, currency, rivers, mountains, desert, or hello.\",\n", f);
     fputs("greeting: \"Hi, I'm anaf -- a tiny neural network built from scratch. "
@@ -3053,6 +3133,11 @@ static void site_emit_docs(FILE* f, const SiteBranding* b) {
           "<p>CI regenerates the site twice and diffs every byte; <code>node "
           "--check</code> validates the runtime; the judge audits every "
           "<code>.anaf</code> script in the repository.</p></div>\n"
+          "<div class=\"step\"><div class=\"step-n\">4</div><h3>Shard</h3>"
+          "<p>The live brain also ships as a v5 quantized file "
+          "(<code>anaf_qa.w5</code>) that the chat fetches and dequantizes in "
+          "your browser &mdash; the same format and loader work at any model "
+          "size, from kilobytes to the million-parameter scale.</p></div>\n"
           "</div>\n"
           "<p class=\"lede\">No hand-written HTML exists anywhere in the "
           "pipeline. Change the engine, re-run the script, and the site changes "
@@ -3317,11 +3402,15 @@ static void site_emit_credits(FILE* f, const SiteBranding* b) {
 }
 
 /* export_site "<dir>" title="..." [tagline="..."] [link="..."]
- *                          [link_text="..."]
+ *                          [link_text="..."] [shard="name.w5"]
  *
  * Generates the full website into an existing folder. Requires a trained
  * (or loaded) brain AND a loaded vocabulary: the chat page bakes the word
- * model, so the same contract as qa Africa is enforced here, fail closed. */
+ * model, so the same contract as qa Africa is enforced here, fail closed.
+ * With shard=, the live brain is additionally written next to the pages
+ * as a v5 q8 file that the chat fetches and dequantizes client-side. */
+static int v5_save(const char* path, int quant, long* bytes_out);
+
 static void export_site_cmd(char* line, int line_num) {
     char* p = line + 12; /* skip "export_site " */
 
@@ -3343,6 +3432,7 @@ static void export_site_cmd(char* line, int line_num) {
     memset(&b, 0, sizeof(b));
     strcpy(b.link_text, "View on GitHub"); /* bounded literal, 15 < 128 */
     int have_title = 0;
+    int have_shard = 0;
 
     /* Parse key="value" options (same quote-aware pattern as export_web) */
     char* s = q2 + 1;
@@ -3377,6 +3467,14 @@ static void export_site_cmd(char* line, int line_num) {
             copy_field(b.link, (int)sizeof(b.link), val, vlen, "link", line_num);
         } else if (strcmp(key, "link_text") == 0) {
             copy_field(b.link_text, (int)sizeof(b.link_text), val, vlen, "link_text", line_num);
+        } else if (strcmp(key, "shard") == 0) {
+            if (have_shard)
+                fail(line_num, "duplicate shard option");
+            copy_field(b.shard, (int)sizeof(b.shard), val, vlen, "shard", line_num);
+            if (strstr(b.shard, "/") != NULL || strstr(b.shard, "\\") != NULL ||
+                strstr(b.shard, "..") != NULL)
+                fail(line_num, "shard must be a bare file name (no paths)");
+            have_shard = 1;
         } else {
             fail(line_num, "unknown export_site option "
                            "(title, tagline, link, link_text)");
@@ -3439,6 +3537,20 @@ static void export_site_cmd(char* line, int line_num) {
     fclose(f_css); fclose(f_js);
     fclose(f_ix);  fclose(f_ai); fclose(f_lg); fclose(f_ch);
     fclose(f_dc);  fclose(f_pv); fclose(f_tm); fclose(f_lc); fclose(f_cr);
+
+    /* Optional brain shard (v0.12): the live brain is written next to the
+     * pages as a v5 q8 file, and chat.html fetches + dequantizes it
+     * client-side (baked weights stay as the offline fallback). Same
+     * format, same machinery, at any model size. */
+    if (b.shard[0] != '\0') {
+        char spath[320];
+        snprintf(spath, sizeof(spath), "%s/%s", dir, b.shard);
+        long sbytes = 0;
+        if (!v5_save(spath, V5_QUANT_Q8, &sbytes))
+            fail(line_num, "could not write brain shard (v5 q8)");
+        printf("[anaf] exported brain shard to '%s' (%ld bytes, v5 q8) -- "
+               "fetched client-side by the chat page\n", spath, sbytes);
+    }
 
     char topo[64];
     site_topo(topo);
@@ -4979,13 +5091,9 @@ static const char* brain_corruption(const AfricaBrain* b) {
 /*  browser runtime, where it actually matters.                         */
 /* ------------------------------------------------------------------ */
 
-#define V5_QUANT_F32   0
-#define V5_QUANT_Q8    1
-#define V5_QUANT_Q4    2
 #define V5_GROUP       32     /* weights per quantization group        */
 #define V5_QMAX8       127    /* symmetric int8 range                  */
 #define V5_QMAX4       7      /* symmetric signed 4-bit range [-7, 7]  */
-#define V5_HEADER      64     /* fixed header size in bytes            */
 
 /* 2 MB static scratch: row-major flattening between the strided
  * [MAX_DIM][MAX_DIM] arena matrices and the sequential file blobs. */
