@@ -141,13 +141,12 @@ draft Africa lines=6 best_of=4 seed=3        <span class="cm">// validity-gated<
 </section>
 <section class="sect prose">
 <p class="kicker">Internals</p>
-<h2>Anatomy of a brain file.</h2>
-<pre class="code">[magic:u32 "ANAF"][version:i32 = 4]
-[initialized:i32][activation:i32][ce_head:i32]
-[n_dims:i32][dims:6 x i32]
-[w:5 x 64 x 64 doubles][b:5 x 64 doubles]
-[w_hh:64 x 64 doubles][state:64 doubles]   (~195 KB fixed arena)</pre>
-<p class="lede"><code>load</code> verifies the magic, version, topology ranges, activation and <code>ce_head</code> &mdash; then sweeps every persisted double for finiteness and sanity before the file is allowed near training or inference. Corrupted brains are rejected, never trusted.</p>
+<h2>Anatomy of a brain file (v5).</h2>
+<pre class="code">header (64 B): magic u32 "ANAF" | version u32 = 5 | quant u8 | reserved
+               initialized | activation | ce_head | n_dims | dims[9]
+per layer:     weight block (row-major, f32 / q8 / q4) + biases (f32)
+recurrent:     w_hh block + state (f32)</pre>
+<p class="lede">Every integer is explicit little-endian &mdash; v5 files are portable across compilers, architectures and endianness (the raw-struct caveat of v4 and older dies here). <code>q8</code> stores symmetric int8 with a float32 scale per 32-weight group; <code>q4</code> packs two 4-bit weights per byte &mdash; measured on the 1M-parameter bench: 3.5x and 6.3x smaller than f32 with prediction drift under 0.001. <code>load</code> checks the header, the exact expected file size and sweeps every dequantized value for finiteness before the file is allowed near training or inference. Legacy v4 files still load; v3 and older are superseded.</p>
 </section>
 <section class="sect prose">
 <p class="kicker">Meta</p>
@@ -168,7 +167,7 @@ draft Africa lines=6 best_of=4 seed=3        <span class="cm">// validity-gated<
 <tr><td><code>not a compatible brain file</code></td><td>The file is from an older engine version &mdash; retrain and re-save (brains are versioned by design)</td></tr>
 <tr><td><code>export_site requires load_vocab</code></td><td>The chat page bakes the word model &mdash; run <code>load_vocab</code> before exporting</td></tr>
 <tr><td><code>requires a softmax CE head</code></td><td>Character commands need <code>init Africa [64 -&gt; H -&gt; 64] ce</code></td></tr>
-<tr><td><code>corpus exceeds 32768 characters</code></td><td>Split the corpus or trim it &mdash; the static arena is capped by design</td></tr>
+<tr><td><code>corpus exceeds 262144 characters</code></td><td>Split the corpus or trim it &mdash; the static arena is capped by design</td></tr>
 <tr><td>Confusing errors on one long line</td><td>Lines are capped at 511 characters; split the statement</td></tr>
 <tr><td>Different results on another machine</td><td>Results are deterministic per platform; cross-platform identity holds for the integer PRNG (libm ULP drift on <code>exp</code>/<code>log</code> aside)</td></tr>
 </tbody></table></div>

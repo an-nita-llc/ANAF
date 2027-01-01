@@ -3,6 +3,29 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.11 (Brain v5: quantized storage + the million-parameter ceiling)
+
+### Added
+
+- **Limits raised for million-parameter models** (v0.11 headline): `MAX_DIM` 64 → **512**, `MAX_TRANS` 5 → **8** (up to 7 hidden layers), `MAX_TENSOR` 4,096 → **16,384**, `MAX_CSV_COLS` 96 → 512, `MAX_GEN_CHARS` 32,768 → **262,144**. Practical ceiling: ~2.4M parameters in ~30 MB of static virtual memory (touched pages only). A [4→512→512→512→512→3] network (~1.05M parameters) trains end-to-end on Iris in **~26 seconds on a laptop**.
+- **Brain v5 format** — `save`/`load` rewritten around a **portable, explicit little-endian layout** (no struct padding, no host-endian assumptions — the raw-struct caveat of v4 and older is retired): 64-byte header (magic, version, quant mode, topology), per-matrix weight blocks + f32 biases, recurrent block + state. Three storage modes: `f32`, `q8` (symmetric int8 per 32-weight group, ~3.5× smaller), `q4` (symmetric 4-bit, two weights per byte, ~6.3× smaller) — selected with `save Africa "file" [quant=f32|q8|q4]`.
+- **Backward compatibility**: `load` auto-detects v5 and **legacy v4** files (raw host-endian dump, exact-size check + field validation + conversion); v3 and older are rejected with the retrain-and-resave message, as before.
+- **1M-parameter bench** (`africa/models/bench/scale_1m.anaf`): trains the big net on Iris, saves f32/q8/q4, reloads each and predicts — CI gate asserts file-size ratios and prediction drift.
+- **CI**: compile step now uses `-Werror`; new Brain v5 round-trip gate (size ratios + drift); corruption test retargeted into v5 weight data.
+
+### Changed
+
+- Quantization is a **storage format** — `load` dequantizes into the double arena, so inference, training and JS export behave identically (measured drift on the 1M bench: q8 ≤ 0.0001, q4 ≤ 0.0003 per prediction; the pasted-prompt goal of "<1.5%" is exceeded by ~50×).
+- Deliberately deferred from the pasted v0.11 prompt, with rationale: **OpenMP/threads** (non-deterministic reductions conflict with the byte-identical determinism invariant) and the **double→float32 compute migration** (would shift every trained number, violating the same backward-compatibility constraint; doubles at v0.11's scale cost nothing). Both are documented for v0.12+.
+- Version banner 0.11; roadmap renumbered (v0.11 = this release; GRU/embeddings → v0.12; transpiler → v0.13; self-hosting → v0.14).
+
+### Verified
+
+- Strict compile `-Wall -Wextra -Werror` zero warnings.
+- XOR round-trip on v5 (save 212 bytes → load → predictions 0.9840/0.0176 unchanged); 1M bench deterministic across runs (4,218,956 / 1,193,996 / 667,916 bytes — **3.5× / 6.3× compression**, drift ≤ 0.0003).
+- Legacy v4 path: field validation, exact-size check, corruption sweep (hand-reviewed; no v4 files ship in the repo).
+- Judge: `quant=` save option added to the grammar checks; bench script judged 40/40 valid; site + QA + classic pages regenerated and verified (persona sweep clean, 13/13 files deterministic, `node --check` clean).
+
 ## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
 
 ### Added

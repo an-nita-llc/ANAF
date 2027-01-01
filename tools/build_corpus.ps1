@@ -34,8 +34,8 @@ foreach ($f in $files) {
 
 $text = $sb.ToString()
 $total = $text.Length
-if ($total -gt 32768) {
-    throw "corpus would be $total characters -- exceeds the engine's 32768-character MAX_GEN_CHARS limit"
+if ($total -gt 262144) {
+    throw "corpus would be $total characters -- exceeds the engine's 262144-character MAX_GEN_CHARS limit"
 }
 
 # UTF-8 without BOM, LF endings: the bytes committed are the bytes trained on.

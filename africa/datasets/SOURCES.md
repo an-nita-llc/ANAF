@@ -36,7 +36,7 @@ accepted (CC0, CC-BY 4.0, public domain, MIT).
 - **License:** GPLv3 (same as the repository -- self-generated, no
   third-party content; the open-license list above covers external data)
 - **Files:** anaf_corpus.txt (~17K characters; the engine caps corpora at
-  32,768 -- the builder fails closed if the repo outgrows the cap)
+  262,144 -- the builder fails closed if the repo outgrows the cap)
 
 ---
 *Re-run "powershell -ExecutionPolicy Bypass -File tools\fetch_data.ps1"

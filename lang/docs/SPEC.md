@@ -1,6 +1,6 @@
 # annita_africa Language Specification
 
-**Version:** 0.10 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
+**Version:** 0.11 · **File extension:** `.anaf` · **Reference implementation:** `lang/src/anaf.c` · **Status:** Stable
 
 ## 1. Design Principles
 
@@ -15,7 +15,7 @@
 - **Comments:** `//` runs to the end of the line — except inside double-quoted strings, so URLs like `https://...` in quoted option values are protected. Allowed anywhere, including after a command.
 - **Numbers:** any token fully consumed by `strtod` (e.g. `3`, `-1.5`, `2e-3`, `.5`). Partial matches like `12abc` are rejected.
 - **Identifiers:** begin with a letter or `_`, continue with letters, digits, or `_`. Maximum 63 characters (longer names are truncated).
-- **Tensors:** `[n1, n2, n3, ...]` — comma-separated numbers, maximum 4096 elements.
+- **Tensors:** `[n1, n2, n3, ...]` — comma-separated numbers, maximum 16,384 elements.
 - **Strings:** double-quoted; valid only as arguments of `save`, `load`, `stream`, and `load_csv`.
 - **Lines:** maximum 511 characters plus newline. Longer lines are split and will produce errors.
 - Case-sensitive. `Africa` is a literal keyword in the engine commands.
@@ -26,7 +26,7 @@
 
 Resets and allocates Africa's network. The topology lists layer sizes: `d0` inputs, `d1 .. d(K-1)` hidden layers, `dK` outputs.
 
-- 2 to 6 dimensions (i.e. up to **4 hidden layers**); each dimension 1..64 neurons.
+- 2 to 9 dimensions (i.e. up to **8 weight matrices / 7 hidden layers**); each dimension 1..512 neurons.
 - The optional activation keyword applies to **hidden layers**; the output layer is sigmoid by default (predictions live in `(0, 1)`). Default: `sigmoid`.
 - The optional **`ce`** keyword (v0.10) selects the **softmax cross-entropy head**: the output layer becomes a probability distribution (softmax) and training uses cross-entropy instead of MSE — required for the character-model commands (`train_chars`/`generate`/`score_chars`/`draft`). Keywords may appear in any order, at most one activation and one `ce`; duplicates are rejected.
 - Weights are deterministic: seed 42, uniform `[-1, 1]` scaled by `1/sqrt(fan_in)` (He-style `sqrt(2/fan_in)` for relu); recurrent weights at half that scale; biases start at zero.
@@ -59,9 +59,9 @@ Prints the variable: a scalar as `%.4f`, a tensor as `[a, b, c]`. Output is pref
 
 - **`max=N`** (`N >= 1`) caps the output budget: only the first `N` elements print; a truncated tensor ends with `, ...`. This is the language-level guard against verbose output.
 
-### 3.6 `save Africa "<file>"`
+### 3.6 `save Africa "<file>" [quant=f32 | q8 | q4]`
 
-Writes Africa's complete brain (versioned struct dump, ~195 KB — see §7) to `<file>` in binary. Requires an initialized brain.
+Writes the trained brain to `<file>` in **Brain v5 format** (v0.11): an explicit little-endian layout — no struct padding, portable across compilers, architectures and endianness. Requires an initialized brain. Modes: `f32` (default), `q8` (~3.5× smaller), `q4` (~6.3× smaller — see §7). Quantization is a storage format: `load` dequantizes into the double arena.
 
 ### 3.7 `load Africa "<file>"`
 
@@ -177,7 +177,7 @@ Generates a complete **multi-page static website** into an existing folder `<dir
 
 ### 3.16 `train_chars "<corpus>" epochs=N lr=F`
 
-Character-level **next-character training** (v0.9, CE head from v0.10) — Africa's generative step. The corpus is encoded into a static id arena (max 32,768 characters; fail-closed) and the recurrent network is trained with the same truncated-BPTT `train_step` used by `stateful` training: at every position the net predicts the next character as a 64-way one-hot target under **softmax cross-entropy** (loss in nats). State resets at the start of every epoch.
+Character-level **next-character training** (v0.9, CE head from v0.10) — Africa's generative step. The corpus is encoded into a static id arena (max 262,144 characters; fail-closed) and the recurrent network is trained with the same truncated-BPTT `train_step` used by `stateful` training: at every position the net predicts the next character as a 64-way one-hot target under **softmax cross-entropy** (loss in nats). State resets at the start of every epoch.
 
 - **Alphabet:** the compile-time constant `GEN_CHARS` — 64 characters (space, newline, `a`–`z`, `0`–`9`, the keyword letters `A` and `F`, and 24 code punctuation marks). Ids 0..63 are identical on every platform and for every corpus, so char-trained brains need no vocabulary file and generation is always decodable. Including `A`/`F` lets generated text spell `Africa`, so drafts can be runnable, not just code-shaped. Other uppercase folds to lowercase, tabs fold to space, and any character outside the table folds to space — honest, documented limits of the 64-neuron budget.
 - **Model:** must be `init Africa [64 -> H -> 64] ce` (the fixed alphabet on both ends, at least one hidden layer for context, **softmax CE head**); anything else fails closed with the fix in the error message.
@@ -220,20 +220,20 @@ Honest evaluation (v0.9; CE metrics from v0.10): scores the file as one sequence
 | :---------- | :------ | :----------------------------------- |
 | `MAX_VARS`  | 64      | named variables                      |
 | `MAX_NAME`  | 64      | name buffer (63 chars + NUL)         |
-| `MAX_TENSOR`| 4096    | elements per tensor                  |
-| `MAX_DIM`   | 64      | max neurons in any one layer         |
-| `MAX_TRANS` | 5       | max weight matrices (up to 4 hidden layers) |
+| `MAX_TENSOR`| 16,384  | elements per tensor                  |
+| `MAX_DIM`   | 512     | max neurons in any one layer         |
+| `MAX_TRANS` | 8       | max weight matrices (up to 7 hidden layers) |
 | `MAX_LINE`  | 512     | source line buffer                   |
-| `MAX_CSV_COLS` | 96   | columns per CSV row                  |
+| `MAX_CSV_COLS` | 512  | columns per CSV row                  |
 | `MAX_WORD_LEN` | 24  | vocabulary word buffer               |
 | `MAX_ANSWER_LEN` | 160 | Q&A answer text buffer            |
 | `MAX_ANSWERS` | 16    | Q&A answers                          |
 | `MAX_STREAM`| 100,000,000 | hard cap on streamed steps       |
 | `GEN_CHARS` | 64    | fixed character alphabet (compile-time constant) |
-| `MAX_GEN_CHARS` | 32,768 | corpus characters (static id arena) |
+| `MAX_GEN_CHARS` | 262,144 | corpus characters (static id arena) |
 | `MAX_GEN_OUT` | 4,096 | generation output budget (characters) |
 
-The interpreter's total memory is fixed at compile time (~2.35 MB of static data, dominated by the 64-variable arena plus the 128 KB character id arena; untouched pages cost no physical RAM). No allocator is ever invoked at runtime.
+The interpreter's total memory is fixed at compile time (~30 MB of virtual address space at v0.11 limits — the brain arena alone is ~18 MB at 512×8 layers; untouched pages cost no physical RAM). No allocator is ever invoked at runtime. Practical ceiling: ~2.4M parameters in doubles (~19 MB resident); quantized v5 files cut that 4–16× on disk.
 
 ## 5. Error Handling
 
@@ -274,20 +274,21 @@ These invariants are the language's security model. Contributions that break the
 5. **No network, no process spawning, no arbitrary file access.** The only filesystem operations are reading the script given on the command line and the explicit `save` / `load` / `stream` / `load_csv` targets.
 6. **Deterministic.** The engine seeds its own xorshift32 PRNG (never libc `rand()`): the same script produces the same weights, losses, and predictions on every platform (IEEE-754 libm ULP drift aside).
 
-## 7. Brain File Format (v4)
+## 7. Brain File Format (v5)
 
-`save` writes the `AfricaBrain` struct verbatim (~195 KB, fixed arena dump):
+`save` writes a **portable, explicit little-endian layout** — no struct padding, no host-endian assumptions (the raw-struct caveat of v4 and older is retired):
 
 ```text
-[magic:u32 "ANAF"][version:i32 = 4][initialized:i32][activation:i32][ce_head:i32]
-[n_dims:i32][dims:6 x i32]
-[w:5 x 64 x 64 doubles][b:5 x 64 doubles]
-[w_hh:64 x 64 doubles][state:64 doubles]
+header (64 B): magic:u32 "ANAF" | version:u32 = 5 | quant:u8 | reserved:3
+               initialized:i32 | activation:i32 | ce_head:i32 | n_dims:i32
+               dims[9] x i32
+per transition: weight block (dims[t] x dims[t+1], row-major) + biases f32
+recurrent:      w_hh block (hd x hd) + state f32
 ```
 
-- `load` verifies magic, version, `initialized`, dimension ranges (1..64), activation range, and `ce_head ∈ {0, 1}` before trusting the file; every persisted double in the used regions is sanity-checked (finite, bounded) — corruption never reaches training or inference.
-- **Portability caveat:** a raw struct dump only round-trips on the same compiler, architecture, and endianness. A portable, byte-oriented format is a roadmap item.
-- **Migration:** the format is versioned; v3 brains (pre-`ce_head`) are rejected by the version check with a "retrain and re-save" message — the supported path, same as the v0.1/v0.2 transition. Size mismatches are reported explicitly.
+- **Storage modes** (`quant=`): `f32` raw float32 values; `q8` symmetric int8 per 32-weight group with a float32 scale (~3.5× smaller than f32); `q4` symmetric 4-bit `[-7,7]`, two weights per byte, per-group float32 scale (~6.3× smaller). Quantization is a storage format — `load` dequantizes into the double arena, so downstream behavior is unchanged apart from measured quantization drift (1M-param bench: q8 ≤ 0.0001, q4 ≤ 0.0003 per prediction).
+- `load` auto-detects v5 and **legacy v4** (raw host-endian struct dump) by the version field; v3 and older are rejected with a retrain-and-resave message. Every file is validated before trust: header fields, the **exact expected byte size computed from the header's own topology**, and a finiteness/range sweep of every dequantized value — corruption never reaches training or inference.
+- v4's portability caveat (same compiler/architecture/endianness only) applied to v4 files themselves; v5 files are portable everywhere.
 
 ## 8. Grammar (Informal BNF)
 

@@ -22,7 +22,8 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **A Whole Website, One Command** — `export_site` generates the full multi-page site: splash, onboarding deck, AI + language info pages, and an AnnitaPlug-style live chat — all baked into static HTML/CSS/JS, no server, no login.
 - **It Talks Back** — `chat Africa` opens an interactive conversation in your terminal, and `export_web ... layout="chat"` ships that same conversation to the web: bubbles, turn-by-turn input, and recurrent memory running entirely in the visitor's browser.
 - **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base, with an honest confidence floor and held-out-tested generalization (10/10 unseen phrasings) — and `web/qa.anaf` ships the same Q&A to a webpage where visitors ask in words.
-- **It Writes Its Own Language** — `train_chars` + `generate Africa`: a character-level model with a softmax cross-entropy head, trained on the repo's own `.anaf` source — 53% top-1 next-character accuracy, perplexity 5.7 (uniform = 64) — with deterministic seeded sampling, temperature, top-k and a repetition penalty.
+- **It Writes Its Own Language** — `train_chars` + `generate Africa`: a character-level model with a softmax cross-entropy head, trained on the repo's own `.anaf` source — 58% top-1 next-character accuracy, perplexity 5.0 (uniform = 64) — with deterministic seeded sampling, temperature, top-k and a repetition penalty.
+- **Quantized brains, million-parameter ceiling** — Brain v5 files are portable little-endian layouts with `q8`/`q4` per-group quantization: a 1.05M-parameter model trains end-to-end on a laptop in ~26 s and ships as a 668 KB file; the engine's ceiling is now ~2.4M parameters in ~30 MB of (lazily-touched) static memory.
 - **It drafts its own programs** — `judge` audits any `.anaf` file's syntax line by line (never executes); `draft Africa` samples K candidate programs, judges every line, and prints the best with per-line verdicts — validity-gated generation that is honest about what parses.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
@@ -275,15 +276,15 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `speak <var> [max=N]` | Prints a scalar or tensor; `max=N` caps the output budget. |
 | `stream Africa "<file>" [steps=N] [lr=F] [learn]` | Streams a file through the recurrent state in O(1) RAM (default cap 1,000,000 steps); `learn` trains next-step prediction. |
 | `reset Africa` | Zeros the recurrent state. |
-| `save Africa "<file>"` | Serializes the brain (versioned format with magic header). |
-| `load Africa "<file>"` | Loads and validates a previously saved brain. |
+| `save Africa "<file>" [quant=f32\|q8\|q4]` | Serializes the brain as a **v5 portable file** (explicit little-endian layout); `q8` ≈ 3.5× and `q4` ≈ 6.3× smaller than f32, verified by round-trip. |
+| `load Africa "<file>"` | Loads and validates a brain — auto-detects v5 (portable/quantized) and legacy v4 files; v3 and older are superseded. |
 | `load_csv <X>, <Y> "<file>" <n>` | Loads a numeric CSV: first `n` columns → X tensor, remaining → Y tensor. Header row auto-detected. |
 | `chat Africa` | Interactive stdin/stdout conversation; the recurrent state carries memory across turns. |
 | `load_vocab "<file>"` | Loads word/answer tables for `qa Africa` (word-level Q&A). |
 | `qa Africa` | Interactive word-level question answering with confidence + honest fallback. |
 | `export_web "<file>" title="..."` | Bakes the trained brain into one static HTML page: chat or card playground, 4 themes + accent, responsive design; auto Q&A mode when a vocabulary is loaded. |
 | `export_site "<dir>" title="..."` | Generates a full multi-page static website into an existing folder: splash + onboarding + landing, AI + language info pages, and a live chat page (requires a trained brain + loaded vocabulary; fails closed without them). |
-| `train_chars "<corpus>" epochs=N lr=F` | Character-level next-char training (softmax CE head — `init Africa [64 -> H -> 64] ce`; fixed 64-char alphabet; max 32,768 chars; linear lr decay). |
+| `train_chars "<corpus>" epochs=N lr=F` | Character-level next-char training (softmax CE head — `init Africa [64 -> H -> 64] ce`; fixed 64-char alphabet; max 262,144 chars; linear lr decay). |
 | `generate Africa length=N [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]` | Seeded autoregressive sampling: softmax log-probs → temperature → repeat penalty → top-k → xorshift32 pick. Deterministic per seed. |
 | `score_chars "<file>"` | Honest evaluation: top-1 next-char accuracy, mean CE (nats) and perplexity on a held-out file. |
 | `judge "<file>"` | Static syntax audit of a `.anaf` file: per-line verdicts + valid rate; never executes anything. |
@@ -374,7 +375,7 @@ anaf/
 
 Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 
-1. Compiles `lang/src/anaf.c` with strict `-Wall -Wextra`
+1. Compiles `lang/src/anaf.c` with strict `-Wall -Wextra -Werror`
 2. Runs the language stress test (multi-row tensors, output budget)
 3. Trains Africa on XOR and **asserts the learned values** (convergence gate)
 4. Trains Africa on the real Iris CSV dataset and **asserts classification confidence**
@@ -391,6 +392,7 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 15. Corrupts a brain file two ways (flipped weight bytes, appended garbage) and **asserts both are rejected**
 16. Trains the character LM on the committed `.anaf` corpus and **asserts held-out next-char accuracy beats the 45% floor**, then runs the whole pipeline (train + generate + draft) twice and **asserts byte-identical output**
 17. Runs `judge` over every real `.anaf` script in the repo and **asserts zero invalid lines** (the static syntax gate)
+18. Trains a **1.05M-parameter network** on Iris, saves it in Brain v5 `f32`/`q8`/`q4`, reloads each and **asserts the file-size ratios and prediction drift** (quantization round-trip gate)
 
 ## Branch Model
 
@@ -412,7 +414,8 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.10** — Generation, the right way (shipped v0.9 part 2): softmax + cross-entropy head (`init ... ce`, brain format v4), linear lr decay, the static syntax `judge`, and validity-gated `draft Africa` (best-of-K candidates, per-line verdicts, comment-spam-proof ranking). CI judge gate over every real script.
 - [x] **v0.10.1** — Website round: site/app/language branding unified under **anaf** (engine keyword `Africa` and CLI console kept for compatibility, documented on the language page); new `docs.html` hub + four legal pages (privacy/terms/license/credits) linked from the nav drawer; wide fluid layout (1280px) + Annita-app-style mobile handling (safe-area, dvh, drawer nav); chat de-scored per owner decision — no suggestion chips, no confidence bars (clean Claude/ChatGPT-style bubbles; the model's honest floor is unchanged); richer AI + language content (report card, how-it-thinks, name/reliability/persistence sections). Corpus-refreshed gen model: top-1 **58.20%**, perplexity **5.0** (uniform = 64).
 - [x] **v0.10.2** — Depth everywhere + wide AI + CI truth: every page expanded (history, numbers-explained, anaf-vs-cloud comparison, roadmap, command families, walkthroughs, error gallery, brain anatomy, site-build pipeline, troubleshooting, glossary, contributing, privacy verification, acceptable use, why-GPLv3, reproducibility credits, chat "About this brain" panel); chat spreads to the full 1280px wrap on wide devices; CI `on:` covers main + `dev/**` pushes and main PRs.
-- [ ] **v0.11** — GRU-style cells, embedding layer (one-hot tensors inflate ~35× — the 4096-element cap fits only ~117 characters), mini-batching; bigger static limits; drafts that are *executed* in a sandboxed pass before being shown; token-by-token answer generation (direction set on the AI page — honesty floor stays).
+- [x] **v0.11** — **Brain v5 + the million-parameter ceiling**: limits raised (MAX_DIM 64→512, layers 4→7 hidden, tensors 16,384, corpus 262,144 chars) for ~2.4M-parameter models in ~30 MB of static virtual memory; **Brain v5 format** — portable explicit little-endian layout with **quantized storage** (`quant=f32|q8|q4`, per-group scales; 1M-param bench: f32 4.2 MB → q8 1.19 MB → q4 668 KB, prediction drift ≤ 0.0003); legacy v4 files still load; `-Werror` CI compile; 1M-parameter bench gate (`africa/models/bench/scale_1m.anaf`, trains end-to-end in ~26 s on a laptop).
+- [ ] **v0.12** — GRU-style cells, embedding layer (one-hot tensors inflate ~35× — the 16,384-element cap fits ~512 characters), mini-batching; weight-sharded browser runtime (WebGPU) so the site serves real-scale models; drafts that are *executed* in a sandboxed pass before being shown; token-by-token answer generation (direction set on the AI page — honesty floor stays).
 - [ ] **v0.12** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
 - [ ] **v0.13** — Self-hosting: rewrite the interpreter in annita_africa itself.
 

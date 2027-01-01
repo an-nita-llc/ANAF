@@ -140,7 +140,7 @@ jobs:
           printf 'what is the capital of liberia\nwhen did liberia gain independence\nhello\nwhat is the boiling point of water\nquit\n' | ./anaf africa/models/qa/qa.anaf | tee qa_out.txt
           grep -q "monrovia is the capital of liberia" qa_out.txt
           grep -q "liberia gained independence in 1847" qa_out.txt
-          grep -q "i am africa" qa_out.txt
+          grep -q "i am anaf" qa_out.txt
           grep -q "i do not know that yet" qa_out.txt
 
       - name: Trained brain persists across processes

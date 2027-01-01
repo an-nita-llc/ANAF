@@ -1,6 +1,6 @@
 # Africa Neural Engine — Architecture
 
-**Version:** 0.3 · **Runs on:** the `lang/` runtime, invoked from `.anaf` scripts · **Companion doc:** `lang/docs/SPEC.md`
+**Version:** 0.11 · **Runs on:** the `lang/` runtime, invoked from `.anaf` scripts · **Companion doc:** `lang/docs/SPEC.md`
 
 ## 1. Topology
 
@@ -14,7 +14,7 @@ inputs (d0) --w[0]--> hidden-1 (d1) --w[1]--> hidden-2 (d2) ... --w[K-1]--> outp
                   +------------+
 ```
 
-- Up to **4 hidden layers**, up to **64 neurons per layer** (`MAX_TRANS = 5`, `MAX_DIM = 64`).
+- Up to **7 hidden layers**, up to **512 neurons per layer** (`MAX_TRANS = 8`, `MAX_DIM = 512`) — a practical ceiling of ~2.4M parameters in ~30 MB of static virtual memory.
 - Hidden layers use the configured activation (`sigmoid` default, `relu`, `tanh`); the output layer is **always sigmoid**, so predictions live in `(0, 1)` and read as confidences.
 - The recurrent (Elman) path feeds the previous activation of **hidden layer 1** back onto itself via `w_hh`. The state vector `state` holds exactly those activations — a fixed `d1` doubles, no matter how long the sequence.
 
@@ -122,3 +122,11 @@ What this is **not**: a lossless 1M-token window. The recurrent state *compresse
 - No mini-batching, momentum, or learning-rate decay
 - ReLU requires conservative learning rates on unnormalized data (see §2)
 - Raw struct persistence — not portable across compilers/architectures (§8)
+
+## 9. Memory and Compression (v0.11)
+
+**Static ceilings (v0.11):** `MAX_DIM` 512, `MAX_TRANS` 8 weight matrices — a maximum of ~2.4M parameters (8 x 512 x 512 weights + biases + recurrent 512 x 512) in ~19 MB of brain arena, plus 8 MB of tensor arena and 1 MB of character-id arena. All of it is compile-time static: untouched pages cost no physical RAM, and nothing is ever heap-allocated.
+
+**Quantized storage (Brain v5):** weights serialize as `f32`, `q8` (symmetric int8 per 32-weight group with a float32 scale) or `q4` (symmetric 4-bit, two per byte) -- 4.2 MB / 1.19 MB / 668 KB for the 1.05M-parameter bench model (3.5x / 6.3x compression). Files are explicit little-endian layouts, portable across compilers, architectures and endianness; `load` dequantizes into the double arena, so the runtime math is unchanged and determinism is preserved. Measured prediction drift on the bench: q8 <= 0.0001, q4 <= 0.0003 -- far below any behavioral threshold.
+
+**Training reality:** the engine trains ~1M-parameter models comfortably on CPU (26 s end-to-end for the bench); 10M+ pretraining belongs on GPUs, with anaf as the quantize/run/inspect runtime. The `double`->`float` compute migration and OpenMP threading are deliberate deferrals -- they would perturb determinism and every trained number, which the CI gates and the byte-reproducibility contract forbid.

@@ -29,7 +29,7 @@ New-Item -ItemType Directory -Force -Path $qaDir | Out-Null
 # should retrieve it. Question words form the vocabulary
 # (letters only, lowercased automatically).
 $KB = @(
-    @{ a = "hello! i am africa, a small neural network -- ask me about liberia or africa";
+    @{ a = "hello! i am anaf, a small neural network -- ask me about liberia or africa";
        q = @("hello", "hi", "hello there", "who are you", "what are you") },
 
     @{ a = "monrovia is the capital of liberia";
@@ -87,13 +87,13 @@ $fallbackQuestions = @(
 # generalization check. Format: question|expected answer substring
 $heldOut = @(
     "which city is the capital of liberia|monrovia is the capital of liberia",
-    "hi africa|hello! i am africa",
+    "hi africa|hello! i am anaf",
     "when did liberia gain freedom|liberia gained independence in 1847",
     "independence day in liberia|liberia gained independence in 1847",
     "name the tallest mountain in africa|kilimanjaro is the highest mountain in africa",
     "what desert is in africa|the sahara desert lies in north africa",
     "which rivers are great in africa|the niger and congo rivers are great african rivers",
-    "who are you tell me|hello! i am africa",
+    "who are you tell me|hello! i am anaf",
     "describe the flag of liberia|the liberian flag is red white and blue",
     "what is the boiling point of water|i do not know that yet"
 )

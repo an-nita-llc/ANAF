@@ -33,7 +33,7 @@
 <p class="kicker">The language</p>
 <h1>anaf</h1>
 <p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
-<p><span class="chip-tone t-brand">version 0.10.2</span></p>
+<p><span class="chip-tone t-brand">version 0.11</span></p>
 </section>
 <section class="sect prose">
 <p class="kicker">The name</p>
@@ -92,11 +92,11 @@
 <tbody>
 <tr><td><code>MAX_VARS</code></td><td>64</td><td>named variables</td></tr>
 <tr><td><code>MAX_NAME</code></td><td>64</td><td>name buffer (chars + NUL)</td></tr>
-<tr><td><code>MAX_TENSOR</code></td><td>4096</td><td>elements per tensor</td></tr>
-<tr><td><code>MAX_DIM</code></td><td>64</td><td>max neurons in any one layer</td></tr>
-<tr><td><code>MAX_TRANS</code></td><td>5</td><td>weight matrices (up to 4 hidden layers)</td></tr>
+<tr><td><code>MAX_TENSOR</code></td><td>16384</td><td>elements per tensor</td></tr>
+<tr><td><code>MAX_DIM</code></td><td>512</td><td>max neurons in any one layer</td></tr>
+<tr><td><code>MAX_TRANS</code></td><td>8</td><td>weight matrices (up to 4 hidden layers)</td></tr>
 <tr><td><code>MAX_LINE</code></td><td>512</td><td>source line buffer</td></tr>
-<tr><td><code>MAX_CSV_COLS</code></td><td>96</td><td>columns per CSV row</td></tr>
+<tr><td><code>MAX_CSV_COLS</code></td><td>512</td><td>columns per CSV row</td></tr>
 <tr><td><code>MAX_WORD_LEN</code></td><td>24</td><td>vocabulary word length</td></tr>
 <tr><td><code>MAX_ANSWER_LEN</code></td><td>160</td><td>Q&amp;A answer text length</td></tr>
 <tr><td><code>MAX_ANSWERS</code></td><td>16</td><td>Q&amp;A answers (output layer)</td></tr>
@@ -123,8 +123,8 @@
 </section>
 <section class="sect prose">
 <p class="kicker">Persistence</p>
-<h2>Brain files (v4).</h2>
-<p class="lede"><code>save</code> writes the network as a versioned binary (~195 KB): magic <code>ANAF</code>, version, topology, weights, biases, recurrent matrix and state. <code>load</code> validates every field before trusting the file. Trained brains are reproducible: the engine seeds its own xorshift32 PRNG, never libc <code>rand()</code> &mdash; the same script produces the same weights on every platform.</p>
+<h2>Brain files (v5).</h2>
+<p class="lede"><code>save</code> writes the network as a v5 file: an explicit little-endian layout (no struct padding &mdash; portable across compilers and architectures) with three storage modes: <code>f32</code>, <code>q8</code> (int8 per 32-weight group) and <code>q4</code> (4-bit, two weights per byte). <code>load</code> validates the header, the exact file size and every dequantized value before trusting the file; legacy v4 files still load. Trained brains are reproducible: the engine seeds its own xorshift32 PRNG, never libc <code>rand()</code> &mdash; the same script produces the same weights on every platform.</p>
 </section>
 <section class="sect prose">
 <p class="kicker">Map of the language</p>
@@ -146,7 +146,7 @@ init Africa [2 -&gt; 4 -&gt; 1]
 data inputs  = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]
 data targets = [0.0, 1.0,  1.0, 0.0]
 train Africa(inputs, targets) epochs=10000 lr=0.5
-save Africa "brain.bin"          <span class="cm"># versioned v4 file</span>
+save Africa "brain.bin"          <span class="cm"># v5 portable file</span>
 <span class="cm"># session 2 -- a new process, the saved brain</span>
 load Africa "brain.bin"          <span class="cm"># validated before trust</span>
 predict Africa([1.0, 1.0]) -&gt; answer
