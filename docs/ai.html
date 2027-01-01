@@ -39,12 +39,12 @@
 <h2>The brain, right now.</h2>
 <p class="lede">Every value below was read from the engine at export time. This page is generated from the same truth the code runs on.</p>
 <div class="stats">
-<div class="stat"><span class="stat-k">Topology</span><span class="stat-v"><small>[</small>62->48->14<small>]</small></span></div>
+<div class="stat"><span class="stat-k">Topology</span><span class="stat-v"><small>[</small>103->96->28<small>]</small></span></div>
 <div class="stat"><span class="stat-k">Activation</span><span class="stat-v">sigmoid</span></div>
-<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">6014</span></div>
-<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000179</span></div>
-<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">62 <small>words</small></span></div>
-<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">14</span></div>
+<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">21916</span></div>
+<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000093</span></div>
+<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">103 <small>words</small></span></div>
+<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">28</span></div>
 <div class="stat"><span class="stat-k">RAM footprint</span><span class="stat-v">18911296 <small>bytes</small></span></div>
 <div class="stat"><span class="stat-k">Memory</span><span class="stat-v"><small>static arena, O(1) RAM</small></span></div>
 </div>
@@ -79,7 +79,7 @@
 <section class="sect prose">
 <p class="kicker">Its homework</p>
 <h2>What it studied.</h2>
-<p class="lede">Every model on this site learned from data with a provenance list. The generative model's corpus is the repository's own source: every <code>.anaf</code> script in the project, concatenated in deterministic order (~18 KB, built by <code>tools/build_corpus.ps1</code>, committed so every machine trains on identical bytes). The chat brain learned a curated Liberia &amp; Africa knowledge base (62 words, 14 answers, 49 training rows) with a 10-question held-out evaluation. The weather model learned 2024 daily records for Monrovia from the Open-Meteo archive (CC-BY 4.0). Full credits and licenses live on the <a href="credits.html">credits page</a>.</p>
+<p class="lede">Every model on this site learned from data with a provenance list. The generative model's corpus is the repository's own source: every <code>.anaf</code> script in the project, concatenated in deterministic order (~18 KB, built by <code>tools/build_corpus.ps1</code>, committed so every machine trains on identical bytes). The chat brain learned a curated Liberia &amp; Africa knowledge base (103 words, 28 answers, 98 training rows) with a 10-question held-out evaluation. The weather model learned 2024 daily records for Monrovia from the Open-Meteo archive (CC-BY 4.0). Full credits and licenses live on the <a href="credits.html">credits page</a>.</p>
 </section>
 <section class="sect prose">
 <p class="kicker">Run it at home</p>
@@ -105,7 +105,7 @@ printf 'judge "web/site.anaf"\n' > j.anaf &amp;&amp; anaf.exe j.anaf
 <tr><td>Top-1 next-character accuracy (held-out)</td><td><strong>58.20%</strong></td><td>1.56% (uniform)</td></tr>
 <tr><td>Perplexity (held-out)</td><td><strong>5.0</strong></td><td>64 (uniform)</td></tr>
 <tr><td>Mean cross-entropy (held-out)</td><td><strong>1.6118 nats</strong></td><td>&mdash;</td></tr>
-<tr><td>QA held-out questions</td><td><strong>10/10</strong></td><td>incl. the honest-refusal case</td></tr>
+<tr><td>QA held-out questions</td><td><strong>22/22</strong></td><td>incl. the honest-refusal case</td></tr>
 <tr><td>Static judge on repo scripts</td><td><strong>14/14 files, 100%</strong></td><td>syntax-error fixtures still caught</td></tr>
 <tr><td>Determinism</td><td><strong>byte-identical reruns</strong></td><td>train + generate + draft</td></tr>
 </tbody></table></div>

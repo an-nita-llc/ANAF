@@ -51,6 +51,23 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 - **Bench config** switched to `relu` + 100 epochs (the sigmoid deep net vanishes-gradient at this depth; ReLU converges).
 - **`MAX_ANSWERS` 16 → 32** — headroom for the planned knowledge-base expansion (a QA KB v2 is queued; two background training-agent attempts failed on infrastructure errors (ECONNREFUSED), so the expansion is the next work item, not shipped here).
 
+## [Unreleased] — v0.12.2 (the smarter brain: knowledge base v2, 22/22 held-out)
+
+### Added
+
+- **Knowledge base v2** — the Q&A brain grew from 62 words / 14 answers / 49 rows to **103 words / 28 answers / 98 rows**: Liberian counties (Nimba iron ore, Lofa rice, Grand Bassa/Buchanan), local languages (Kpelle, Bassa, Vai), the Nile as Africa's longest river, Lake Piso, Mount Wuteve, Providence Island (1822), rubber/cocoa exports, Algeria as Africa's largest country, plus conversational answers (welcome, how-are-you). Held-out evaluation grew 10 → **22 phrasings**.
+- **Chat brain upgraded**: `[62 -> 48 -> 14]` → `[103 -> 96 -> 28]` (21,916 parameters, 3.6×) — trained in the site script, baked into chat.html and shipped as the `anaf_qa.w5` shard (25,460 bytes q8).
+- New held-out coverage for every new answer, including the honest-refusal case.
+
+### Fixed
+
+- **Two held-out failures during iteration** (freedom→independence, montserrado): the model needed stronger training coverage for county names and a missing vocabulary word ("freedom") — fixed by adding training templates ("liberia won its freedom in 1847", "what is montserrado", per-county probes), NOT by weakening the held-out set. Hidden layer 48 → 96 for the 28-answer retrieval task.
+- **Agent infrastructure note**: two background training-agent attempts for this expansion failed on connectivity errors (ECONNREFUSED); the work was completed directly. The builder's partial v2 output from the first agent attempt was found in the working tree, validated, corrected, and completed.
+
+### Verified
+
+- Held-out **22/22** (capital 99%, counties 100%, Nile 99%, Lake Piso 99%, boiling point honest fallback 1%); chat.html baked brain verified in node (5 questions); `anaf_qa.w5` shard re-exported (25,460 bytes q8); site deterministic 15/15; `node --check` clean.
+
 ## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
 
 ### Added

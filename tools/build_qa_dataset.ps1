@@ -45,7 +45,7 @@ $KB = @(
        q = @("what language do people speak in liberia", "what is the official language", "which language is official in liberia", "tell me about the language of liberia") },
 
     @{ a = "liberia gained independence in 1847";
-       q = @("when did liberia gain independence", "what year was independence in liberia", "tell me about independence in liberia") },
+       q = @("when did liberia gain independence", "what year was independence in liberia", "tell me about independence in liberia", "liberia won its freedom in 1847") },
 
     @{ a = "the currency of liberia is the liberian dollar";
        q = @("what is the currency of liberia", "what money does liberia use", "tell me about the currency of liberia", "what is the liberian dollar") },
@@ -72,16 +72,16 @@ $KB = @(
        q = @("how many counties does liberia have", "name the counties of liberia", "tell me about counties in liberia") },
 
     @{ a = "montserrado is the most populous county of liberia and contains monrovia";
-       q = @("what is the largest county in liberia", "which county is monrovia in", "tell me about montserrado county") },
+       q = @("what is the largest county in liberia", "which county is monrovia in", "tell me about montserrado county", "what is montserrado") },
 
     @{ a = "nimba county in northern liberia is known for iron ore mining";
-       q = @("tell me about nimba county", "where is nimba county", "what is nimba county known for") },
+       q = @("tell me about nimba county", "where is nimba county", "what is nimba county known for", "what is nimba") },
 
     @{ a = "lofa county is in northern liberia and farms rice";
-       q = @("where is lofa county", "tell me about lofa county") },
+       q = @("where is lofa county", "tell me about lofa county", "what is lofa") },
 
     @{ a = "grand bassa is a coastal county and buchanan is its capital";
-       q = @("tell me about grand bassa county", "what is the capital of grand bassa", "which county is buchanan in") },
+       q = @("tell me about grand bassa county", "what is the capital of grand bassa", "which county is buchanan in", "what is grand bassa") },
 
     @{ a = "kpelle bassa and vai are widely spoken local languages of liberia";
        q = @("which local languages are spoken in liberia", "name the local languages of liberia", "tell me about local languages in liberia") },

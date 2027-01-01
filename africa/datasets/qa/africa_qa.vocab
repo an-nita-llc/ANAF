@@ -5,63 +5,104 @@
 2	africa
 3	african
 4	are
-5	capital
-6	country
-7	currency
-8	desert
-9	did
-10	do
-11	does
-12	dollar
-13	flag
-14	flows
-15	founded
-16	founding
-17	gain
-18	great
-19	hello
-20	hi
-21	highest
-22	how
-23	in
-24	independence
-25	is
-26	language
-27	liberia
-28	liberian
-29	like
-30	live
-31	look
-32	many
-33	me
-34	money
-35	monrovia
-36	mountain
-37	mountains
-38	name
-39	north
-40	of
-41	official
-42	people
-43	population
-44	river
-45	rivers
-46	speak
-47	tell
-48	the
-49	there
-50	through
-51	use
-52	was
-53	west
-54	what
-55	when
-56	where
-57	which
-58	who
-59	why
-60	year
-61	you
+5	bassa
+6	biggest
+7	buchanan
+8	capital
+9	counties
+10	country
+11	county
+12	crops
+13	currency
+14	desert
+15	did
+16	do
+17	does
+18	dollar
+19	export
+20	farming
+21	first
+22	flag
+23	flows
+24	for
+25	founded
+26	founding
+27	freedom
+28	gain
+29	grand
+30	great
+31	grown
+32	have
+33	hello
+34	hi
+35	highest
+36	how
+37	in
+38	independence
+39	is
+40	island
+41	its
+42	known
+43	lake
+44	land
+45	language
+46	languages
+47	largest
+48	liberia
+49	liberian
+50	like
+51	live
+52	local
+53	lofa
+54	longest
+55	look
+56	main
+57	many
+58	me
+59	money
+60	monrovia
+61	montserrado
+62	mount
+63	mountain
+64	mountains
+65	name
+66	nile
+67	nimba
+68	north
+69	of
+70	official
+71	okay
+72	peak
+73	people
+74	piso
+75	population
+76	providence
+77	river
+78	rivers
+79	rubber
+80	settlers
+81	speak
+82	spoken
+83	tell
+84	thank
+85	thanks
+86	the
+87	there
+88	through
+89	today
+90	use
+91	was
+92	west
+93	what
+94	when
+95	where
+96	which
+97	who
+98	why
+99	won
+100	wuteve
+101	year
+102	you
 [answers]
 0	hello! i am anaf, a small neural network -- ask me about liberia or africa
 1	monrovia is the capital of liberia
@@ -76,4 +117,18 @@
 10	the niger and congo rivers are great african rivers
 11	kilimanjaro is the highest mountain in africa
 12	the sahara desert lies in north africa
-13	i do not know that yet -- ask about the capital flag language independence currency rivers mountains desert or say hello
+13	liberia has fifteen counties
+14	montserrado is the most populous county of liberia and contains monrovia
+15	nimba county in northern liberia is known for iron ore mining
+16	lofa county is in northern liberia and farms rice
+17	grand bassa is a coastal county and buchanan is its capital
+18	kpelle bassa and vai are widely spoken local languages of liberia
+19	the nile is the longest river in africa
+20	lake piso is the largest lake in liberia
+21	mount wuteve is the highest point in liberia
+22	providence island is where freed settlers landed in 1822
+23	rubber and cocoa are major export crops of liberia
+24	you are welcome -- ask me more about liberia or africa
+25	i am doing well -- every training run makes me smarter
+26	algeria is the largest country in africa
+27	i do not know that yet -- ask about the capital flag language counties rivers mountains desert nile or say hello

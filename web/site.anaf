@@ -23,11 +23,11 @@
 //  without it.
 // ============================================================
 
-init Africa [62 -> 48 -> 14]
+init Africa [103 -> 96 -> 28]
 
-load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 62
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 103
 
-train Africa(questions, answers) epochs=12000 lr=0.1
+train Africa(questions, answers) epochs=20000 lr=0.1
 
 load_vocab "africa/datasets/qa/africa_qa.vocab"
 
