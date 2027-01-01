@@ -290,6 +290,7 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `score_chars "<file>"` | Honest evaluation: top-1 next-char accuracy, mean CE (nats) and perplexity on a held-out file. |
 | `judge "<file>"` | Static syntax audit of a `.anaf` file: per-line verdicts + valid rate; never executes anything. |
 | `draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]` | Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line `ok`/`BAD` verdicts. |
+| `merge "A" + "B" -> "C" [ratio=F]` | Model soup: blends two v5 brains of identical topology element-wise; the merged brain becomes the live brain. |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
@@ -395,6 +396,7 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 17. Runs `judge` over every real `.anaf` script in the repo and **asserts zero invalid lines** (the static syntax gate)
 18. Trains a **1.05M-parameter network** on Iris, saves it in Brain v5 `f32`/`q8`/`q4`, reloads each and **asserts the file-size ratios and prediction drift** (quantization round-trip gate)
 19. Exports the **brain shard** (`anaf_qa.w5`, v5 q8) with the site and **asserts the magic header**, that the chat references the shard, and that `site.js` contains the v5 parser
+20. Trains two XOR brains with different learning rates, **merges them** (`merge`), and **asserts the merged brain loads, predicts, and classifies**
 
 ## Branch Model
 
@@ -418,9 +420,12 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.10.2** — Depth everywhere + wide AI + CI truth: every page expanded (history, numbers-explained, anaf-vs-cloud comparison, roadmap, command families, walkthroughs, error gallery, brain anatomy, site-build pipeline, troubleshooting, glossary, contributing, privacy verification, acceptable use, why-GPLv3, reproducibility credits, chat "About this brain" panel); chat spreads to the full 1280px wrap on wide devices; CI `on:` covers main + `dev/**` pushes and main PRs.
 - [x] **v0.11** — **Brain v5 + the million-parameter ceiling**: limits raised (MAX_DIM 64→512, layers 4→7 hidden, tensors 16,384, corpus 262,144 chars) for ~2.4M-parameter models in ~30 MB of static virtual memory; **Brain v5 format** — portable explicit little-endian layout with **quantized storage** (`quant=f32|q8|q4`, per-group scales; 1M-param bench: f32 4.2 MB → q8 1.19 MB → q4 668 KB, prediction drift ≤ 0.0003); legacy v4 files still load; `-Werror` CI compile; 1M-parameter bench gate (`africa/models/bench/scale_1m.anaf`, trains end-to-end in ~26 s on a laptop).
 - [x] **v0.12** — **Sharded brain runtime**: `export_site shard="anaf_qa.w5"` writes the live brain next to the pages as a v5 q8 file, and the chat fetches + parses + dequantizes it client-side (weights swapped at runtime; baked brain stays as the offline fallback). Same format, same loader machinery, at any model size — the path to serving 1M–100M parameter shards with zero server. Deliberately deferred: GRU cells, sandboxed draft execution, WebGPU (documented rationale in CHANGELOG).
-- [ ] **v0.13** — GRU-style gated cells + embedding layer (one-hot tensors inflate ~35× — the 16,384-element cap fits ~512 characters), mini-batching; tiny causal-attention block; sandboxed draft execution; drafts that are *executed* before being shown; token-by-token answer generation (honesty floor stays).
-- [ ] **v0.12** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
-- [ ] **v0.13** — Self-hosting: rewrite the interpreter in annita_africa itself.
+- [x] **v0.12.1** — **The 1M-parameter brain goes live on the website**: the AI page gains a numeric playground — four measurements in, the browser fetches `anaf_iris.w5` (v5 q4, 668 KB) and classifies the iris species. Deep ReLU net ([4→512→512→512→512→3], 100 epochs) converges where deep sigmoid vanished-gradient; quantization round-trip is prediction-identical.
+- [x] **v0.12.2** — **The smarter brain**: knowledge base v2 — 62→**103 words**, 14→**28 answers** (Liberian counties, languages, Nile, Lake Piso, Providence Island, exports), chat net [62→48→14] → [103→96→28] (21,916 params), held-out evaluation 10 → **22/22**.
+- [x] **v0.13** — **The bridges**: native `merge "A" + "B" -> "C" [ratio=F]` (model soup — two v5 brains blended element-wise, dequantize-blend-save, merged brain goes live) and `tools/distill_pipeline.py` (local open-model teacher → JSONL training pairs, resume support). The open-weight converter (Qwen/SmolLM → anaf) is deferred to v0.14 — without an attention operator in the engine, converted transformer weights cannot run.
+- [ ] **v0.14** — GRU-style gated cells + embedding layer (one-hot tensors inflate ~35× — the 16,384-element cap fits ~512 characters), mini-batching; tiny causal-attention block (the prerequisite for the open-weight converter); sandboxed draft execution; drafts that are *executed* before being shown; token-by-token answer generation (honesty floor stays).
+- [ ] **v0.15** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
+- [ ] **v0.16** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
 ## Contributing
 

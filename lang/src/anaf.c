@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.12"
+#define ANAF_VERSION "0.13"
 
 /* ---- Static arena limits (memory is fixed at compile time) ----
  * v0.11 raised the ceilings for million-parameter models: the brain
@@ -1487,6 +1487,8 @@ static const AnafCommand COMMAND_TABLE[] = {
       "Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything." },
     { "draft", "draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]",
       "Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts." },
+    { "merge", "merge \"A\" + \"B\" -> \"C\" [ratio=F]",
+      "Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain." },
 };
 
 #define COMMAND_COUNT ((int)(sizeof(COMMAND_TABLE) / sizeof(COMMAND_TABLE[0])))
@@ -4404,6 +4406,33 @@ static int anaf_line_valid(const char* raw) {
         return *p == '\0';
     }
 
+    /* merge "A" + "B" -> "C" [ratio=F] (v0.13) */
+    if (strncmp(p, "merge ", 6) == 0) {
+        p += 6;
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != '+') return 0;
+        p = j_skip_ws(p + 1);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (p[0] != '-' || p[1] != '>') return 0;
+        p = j_skip_ws(p + 2);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p == '\0') return 1;
+        if (strncmp(p, "ratio=", 6) != 0) return 0;
+        p += 6;
+        /* strtod needs a mutable cursor: buf itself is non-const */
+        {
+            char* s = buf + (p - buf);
+            char* e = NULL;
+            double r = strtod(s, &e);
+            if (e == s || !(r >= 0.0) || r > 1.0) return 0;
+            p = j_skip_ws(e);
+        }
+        return *p == '\0';
+    }
+
     /* draft Africa lines=N [best_of=K] [temperature=F] [top_k=K]
      *           [repeat_penalty=F] [seed=S] [prompt="..."] */
     if (strncmp(p, "draft Africa", 12) == 0) {
@@ -5574,6 +5603,204 @@ static int v4_load(const char* path, char* err, int err_size) {
     return 1;
 }
 
+/* merge "A" + "B" -> "C" [ratio=F] (v0.13)
+ *
+ * Model soup: loads two v5 brains of identical topology, blends every
+ * weight/bias/recurrent value as out = (1-r)*A + r*B (element-wise,
+ * exact), and writes the result as a v5 f32 file. Both inputs are
+ * dequantized first (any quant mode works); the merged brain becomes
+ * the live brain, so predict works on it immediately. O(1) extra RAM:
+ * B streams block-by-block through the 2 MB scratch. Legacy v4 inputs
+ * are not accepted here -- load and re-save as v5 first. */
+static void merge_cmd(char* line, int line_num) {
+    char* p = line + 5; /* skip "merge" */
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: merge \"A\" + \"B\" -> \"C\" [ratio=F]");
+    char* q1e = strchr(q1 + 1, '"');
+    if (q1e == NULL)
+        fail(line_num, "unterminated first brain quote");
+    *q1e = '\0';
+    const char* path_a = q1 + 1;
+    if (path_a[0] == '\0')
+        fail(line_num, "empty first brain filename");
+
+    p = q1e + 1;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '+')
+        fail(line_num, "expected '+' between the two brains");
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+
+    char* q2 = strchr(p, '"');
+    if (q2 == NULL)
+        fail(line_num, "missing second brain filename");
+    char* q2e = strchr(q2 + 1, '"');
+    if (q2e == NULL)
+        fail(line_num, "unterminated second brain quote");
+    *q2e = '\0';
+    const char* path_b = q2 + 1;
+    if (path_b[0] == '\0')
+        fail(line_num, "empty second brain filename");
+
+    p = q2e + 1;
+    while (*p == ' ' || *p == '\t') p++;
+    if (p[0] != '-' || p[1] != '>')
+        fail(line_num, "expected '->' before the output filename");
+    p += 2;
+    while (*p == ' ' || *p == '\t') p++;
+
+    char* q3 = strchr(p, '"');
+    if (q3 == NULL)
+        fail(line_num, "missing output filename (quoted)");
+    char* q3e = strchr(q3 + 1, '"');
+    if (q3e == NULL)
+        fail(line_num, "unterminated output filename quote");
+    *q3e = '\0';
+    const char* path_out = q3 + 1;
+    if (path_out[0] == '\0')
+        fail(line_num, "empty output filename");
+
+    double ratio = 0.5;
+    char* rest = q3e + 1;
+    while (*rest == ' ' || *rest == '\t') rest++;
+    if (*rest != '\0') {
+        if (strncmp(rest, "ratio=", 6) != 0)
+            fail(line_num, "unknown merge option (ratio=F)");
+        char* e = NULL;
+        double r = strtod(rest + 6, &e);
+        if (e == rest + 6 || !(r >= 0.0) || r > 1.0)
+            fail(line_num, "ratio must be in [0, 1]");
+        while (*e == ' ' || *e == '\t') e++;
+        if (*e != '\0')
+            fail(line_num, "trailing garbage after the merge options");
+        ratio = r;
+    }
+
+    /* Load brain A (v5 only) into the live arena. */
+    unsigned int magic = 0, version = 0;
+    FILE* pf = fopen(path_a, "rb");
+    if (pf == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open brain file '%s'", path_a);
+        fail(line_num, msg);
+    }
+    int hdr_ok = v5_get_u32(pf, &magic) && v5_get_u32(pf, &version);
+    fclose(pf);
+    if (!hdr_ok || magic != BRAIN_MAGIC || version != BRAIN_VERSION)
+        fail(line_num, "merge requires v5 brains -- load and re-save legacy files first");
+    char err[224];
+    int quant_a = 0;
+    if (!v5_load(path_a, &quant_a, err, (int)sizeof(err)))
+        fail(line_num, err);
+
+    /* Snapshot A's architecture, then validate B's header against it. */
+    int n_dims = africa.n_dims;
+    int dims[MAX_TRANS + 1];
+    for (int i = 0; i < MAX_TRANS + 1; i++) dims[i] = africa.dims[i];
+    int activation = africa.activation, ce_head = africa.ce_head;
+    int hd = (n_dims >= 3) ? dims[1] : 0;
+
+    FILE* fb = fopen(path_b, "rb");
+    if (fb == NULL) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not open brain file '%s'", path_b);
+        fail(line_num, msg);
+    }
+    unsigned int bm = 0, bv = 0;
+    if (!v5_get_u32(fb, &bm) || !v5_get_u32(fb, &bv) ||
+        bm != BRAIN_MAGIC || bv != BRAIN_VERSION) {
+        fclose(fb);
+        fail(line_num, "merge requires v5 brains -- load and re-save legacy files first");
+    }
+    unsigned char qres[4];
+    int b_quant = 0, b_inited = 0, b_act = 0, b_ce = 0, b_ndims = 0;
+    if (fread(qres, 1, 4, fb) != 4 ||
+        !v5_get_i32(fb, &b_inited) || !v5_get_i32(fb, &b_act) ||
+        !v5_get_i32(fb, &b_ce) || !v5_get_i32(fb, &b_ndims)) {
+        fclose(fb);
+        fail(line_num, "truncated header in the second brain");
+    }
+    b_quant = qres[0];
+    int bdims[MAX_TRANS + 1];
+    for (int i = 0; i < MAX_TRANS + 1; i++)
+        if (!v5_get_i32(fb, &bdims[i])) { fclose(fb); fail(line_num, "truncated dims in the second brain"); }
+    if (b_quant != V5_QUANT_F32 && b_quant != V5_QUANT_Q8 && b_quant != V5_QUANT_Q4) {
+        fclose(fb); fail(line_num, "unknown quantization mode in the second brain");
+    }
+    if (!b_inited || b_ndims != n_dims || b_act != activation || b_ce != ce_head) {
+        fclose(fb);
+        fail(line_num, "incompatible brain architectures (topology/activation/ce must match)");
+    }
+    for (int i = 0; i < n_dims; i++)
+        if (bdims[i] != dims[i]) {
+            fclose(fb);
+            fail(line_num, "incompatible brain architectures (layer sizes differ)");
+        }
+    long expected_b = v5_total_bytes(n_dims, bdims, b_quant);
+    fseek(fb, 0, SEEK_END);
+    long b_size = ftell(fb);
+    if (b_size != expected_b) {
+        fclose(fb);
+        char msg[192];
+        snprintf(msg, sizeof(msg),
+                 "second brain size mismatch (%ld bytes, expected %ld) -- truncated or corrupt",
+                 b_size, expected_b);
+        fail(line_num, msg);
+    }
+    if (fseek(fb, V5_HEADER, SEEK_SET) != 0) {
+        fclose(fb);
+        fail(line_num, "could not seek in the second brain");
+    }
+
+    /* Stream-blend B into the live arena: out = (1-r)*A + r*B. */
+    int n_trans = n_dims - 1;
+    double wa = 1.0 - ratio, wb = ratio;
+    for (int t = 0; t < n_trans; t++) {
+        int rows = dims[t], cols = dims[t + 1];
+        long n = (long)rows * cols;
+        if (!v5_read_block(fb, v5_scratch, n, b_quant)) {
+            fclose(fb);
+            fail(line_num, "truncated weight block in the second brain");
+        }
+        for (int i = 0; i < rows; i++)
+            for (int j = 0; j < cols; j++) {
+                long k = (long)i * cols + j;
+                africa.w[t][i][j] = wa * africa.w[t][i][j] + wb * v5_scratch[k];
+            }
+        for (int j = 0; j < cols; j++) {
+            double bb;
+            if (!v5_get_f32(fb, &bb)) { fclose(fb); fail(line_num, "truncated biases in the second brain"); }
+            africa.b[t][j] = wa * africa.b[t][j] + wb * bb;
+        }
+    }
+    if (hd > 0) {
+        long n = (long)hd * hd;
+        if (!v5_read_block(fb, v5_scratch, n, b_quant)) {
+            fclose(fb);
+            fail(line_num, "truncated recurrent block in the second brain");
+        }
+        for (int i = 0; i < hd; i++)
+            for (int j = 0; j < hd; j++) {
+                long k = (long)i * hd + j;
+                africa.w_hh[i][j] = wa * africa.w_hh[i][j] + wb * v5_scratch[k];
+            }
+        for (int i = 0; i < hd; i++) {
+            double st;
+            if (!v5_get_f32(fb, &st)) { fclose(fb); fail(line_num, "truncated state in the second brain"); }
+            africa.state[i] = wa * africa.state[i] + wb * st;
+        }
+    }
+    fclose(fb);
+
+    long bytes = 0;
+    if (!v5_save(path_out, V5_QUANT_F32, &bytes))
+        fail(line_num, "could not write the merged brain");
+    printf("[Africa] merged '%s' + '%s' (ratio=%.2f) -> '%s' (v5 f32, %ld bytes) -- "
+           "the merged brain is now live (predict works on it)\n",
+           path_a, path_b, ratio, path_out, bytes);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Interpreter: one command per line                                   */
 /* ------------------------------------------------------------------ */
@@ -6060,6 +6287,12 @@ static void execute_line(char* line, int line_num) {
     /* score_chars "<file>" -- held-out next-char accuracy (v0.9) */
     if (strncmp(line, "score_chars ", 12) == 0) {
         score_chars_cmd(line, line_num);
+        return;
+    }
+
+    /* merge "A" + "B" -> "C" [ratio=F] -- model soup (v0.13) */
+    if (strncmp(line, "merge ", 6) == 0) {
+        merge_cmd(line, line_num);
         return;
     }
 

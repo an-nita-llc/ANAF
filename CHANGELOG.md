@@ -51,7 +51,23 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 - **Bench config** switched to `relu` + 100 epochs (the sigmoid deep net vanishes-gradient at this depth; ReLU converges).
 - **`MAX_ANSWERS` 16 → 32** — headroom for the planned knowledge-base expansion (a QA KB v2 is queued; two background training-agent attempts failed on infrastructure errors (ECONNREFUSED), so the expansion is the next work item, not shipped here).
 
-## [Unreleased] — v0.12.2 (the smarter brain: knowledge base v2, 22/22 held-out)
+## [Unreleased] — v0.13 (merge command + distillation pipeline: the bridges)
+
+### Added
+
+- **`merge "A" + "B" -> "C" [ratio=F]`** — native model soup: loads two v5 brains of identical topology, dequantizes both (any quant mode), blends every weight/bias/recurrent value as `out = (1-r)×A + r×B` (element-wise, exact), writes v5 f32, and leaves the merged brain live for `predict`. O(1) extra RAM: B streams block-by-block through the 2 MB scratch. Topology/activation/`ce_head` mismatch or legacy v4 input fails closed.
+- **`tools/distill_pipeline.py`** — knowledge distillation data generator: queries a local open model (Ollama, default `qwen2.5:3b`) to synthesize African + Coding + SME Business training pairs as JSONL with resume support. Consumer gap documented: anaf's Q&A architecture needs a fixed answer set; the JSONL→anaf-dataset converter is a roadmap item.
+- **CI**: merge gate (two XOR brains with different lr → merge ratio=0.5 → loads + predicts + classifies).
+
+### Changed
+
+- Version banner 0.13. Roadmap renumbered: v0.13 = bridges (this release); attention/GRU → v0.14; transpiler → v0.15; self-hosting → v0.16. The open-weights converter (transformer → anaf) is deferred until the attention operator exists in the engine (v0.14) — without it, converted transformer weights cannot run.
+
+### Verified
+
+- Strict compile `-Wall -Wextra -Werror` zero warnings. Merge end-to-end: brain_a (1000 epochs, lr 0.05) + brain_b (10000 epochs, lr 0.5) → merged at ratio 0.5 → predictions interpolate between the parents (m1 0.83, m2 0.31). Judge accepts the merge syntax. The 1M-parameter deep ReLU iris brain (100 epochs, ~2 min) classifies all three demo species at 100%/100%/99.8%.
+
+## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
 
 ### Added
 

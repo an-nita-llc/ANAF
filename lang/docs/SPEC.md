@@ -214,6 +214,15 @@ Honest evaluation (v0.9; CE metrics from v0.10): scores the file as one sequence
 - Candidate *k* uses `seed + k*7919` — the whole draft is deterministic per seed. `prompt` warms the state before sampling (same rules as `generate`).
 - `lines` 1..64 (default 8), `best_of` 1..8 (default 4); same model preconditions as `train_chars`.
 
+### 3.21 `merge "A" + "B" -> "C" [ratio=F]`
+
+**Model soup** (v0.13): loads two v5 brains of identical topology, blends every weight/bias/recurrent value as `out = (1-r)×A + r×B` (element-wise, exact), and writes the result as a v5 f32 file. Both inputs are dequantized first (any quant mode works); the merged brain becomes the **live brain**, so `predict` works on it immediately.
+
+- `ratio` ∈ [0, 1], default 0.5. `ratio=0` = pure A; `ratio=1` = pure B; `0.5` = uniform average.
+- O(1) extra RAM: B streams block-by-block through the 2 MB scratch — no second brain arena is allocated.
+- Both inputs must be v5 (legacy v4 → load and re-save first). Topology, activation, and `ce_head` must match exactly; anything else fails closed.
+- Use cases: averaging two training runs (training-run ensembles), blending a general brain with a specialized one, and model-soup-style accuracy improvements.
+
 ## 4. Static Memory Limits
 
 | Constant    | Value   | Meaning                              |

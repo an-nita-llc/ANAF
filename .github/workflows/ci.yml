@@ -168,6 +168,15 @@ jobs:
           ./anaf lang/tests/invalid_train_chars.anaf && exit 1 || true
           ./anaf lang/tests/invalid_generate.anaf && exit 1 || true
           ./anaf lang/tests/invalid_ce_required.anaf && exit 1 || true
+          printf 'init Africa [2 -> 4 -> 1]\ndata inputs = [0.0, 0.0,  0.0, 1.0,  1.0, 0.0,  1.0, 1.0]\ndata targets = [0.0, 1.0,  1.0, 0.0]\ntrain Africa(inputs, targets) epochs=500 lr=0.05\nsave Africa "merge_a.bin"\ninit Africa [2 -> 4 -> 1]\ntrain Africa(inputs, targets) epochs=5000 lr=0.5\nsave Africa "merge_b.bin"\nmerge "merge_a.bin" + "merge_b.bin" -> "merged.bin" ratio=0.5\nload Africa "merged.bin"\npredict Africa([0.0, 1.0]) -> mp\nspeak mp\n' > merge_ci.anaf
+          ./anaf merge_ci.anaf > merge_out.txt 2>&1
+          grep -q "merged" merge_out.txt
+          grep -q "loaded weights from 'merged.bin'" merge_out.txt
+          grep -qE "mp\] 0\.[0-9]" merge_out.txt
+          ./anaf lang/tests/bounds_check.anaf > /dev/null 2>&1
+          printf 'judge "africa/models/bench/scale_1m.anaf"\n' > j_m.anaf
+          ./anaf j_m.anaf > j_m_out.txt 2>&1
+          grep -q "0 invalid" j_m_out.txt || { echo "judge failed on bench script"; exit 1; }
 
       - name: Corrupted brain files are rejected (hardening)
         run: |

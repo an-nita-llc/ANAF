@@ -33,7 +33,7 @@
 <p class="kicker">The language</p>
 <h1>anaf</h1>
 <p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
-<p><span class="chip-tone t-brand">version 0.12</span></p>
+<p><span class="chip-tone t-brand">version 0.13</span></p>
 </section>
 <section class="sect prose">
 <p class="kicker">The name</p>
@@ -80,6 +80,7 @@
 <tr><td><code>score_chars</code></td><td><code>score_chars &lt;file&gt;</code></td><td>Honest evaluation: top-1 next-char accuracy, mean cross-entropy and perplexity on a held-out file.</td></tr>
 <tr><td><code>judge</code></td><td><code>judge &lt;file&gt;</code></td><td>Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything.</td></tr>
 <tr><td><code>draft</code></td><td><code>draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts.</td></tr>
+<tr><td><code>merge</code></td><td><code>merge &quot;A&quot; + &quot;B&quot; -&gt; &quot;C&quot; [ratio=F]</code></td><td>Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain.</td></tr>
 </tbody>
 </table>
 </section>
