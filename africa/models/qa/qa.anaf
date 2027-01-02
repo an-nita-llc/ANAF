@@ -8,9 +8,10 @@
 //    3. The best-matching answer is returned with confidence
 //
 //  Honest note: Africa answers from its trained knowledge base
-//  (Liberia + Africa facts: 14 answers, 62-word vocabulary).
-//  Out-of-domain questions get an honest "i do not know that yet".
-//  To grow what Africa knows: edit $KB in
+//  (Pan-African facts: 52 answers, 148-word vocabulary -- Liberia,
+//  regional blocs, capitals, landmarks, and greetings across nine
+//  African languages). Out-of-domain questions get an honest
+//  "i do not know that yet". To grow what Africa knows: edit $KB in
 //  tools/build_qa_dataset.ps1, re-run the builder, and update
 //  the numbers below.
 //
@@ -18,11 +19,11 @@
 //      anaf.exe africa\models\qa\qa.anaf
 // ============================================================
 
-init Africa [103 -> 96 -> 28]
+init Africa [148 -> 96 -> 52]
 
-load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 103
+load_csv questions, answers "africa/datasets/qa/africa_qa_train.csv" 148
 
-train Africa(questions, answers) epochs=20000 lr=0.1
+train Africa(questions, answers) epochs=10000 lr=0.1
 
 load_vocab "africa/datasets/qa/africa_qa.vocab"
 

@@ -222,6 +222,30 @@ Honest evaluation (v0.9; CE metrics from v0.10): scores the file as one sequence
 - O(1) extra RAM: B streams block-by-block through the 2 MB scratch — no second brain arena is allocated.
 - Both inputs must be v5 (legacy v4 → load and re-save first). Topology, activation, and `ce_head` must match exactly; anything else fails closed.
 - Use cases: averaging two training runs (training-run ensembles), blending a general brain with a specialized one, and model-soup-style accuracy improvements.
+- v0.14: `merge` also blends two **transformer** brains (v5 `model_type = 2`) element-wise after dequantizing; topology (`vocab`/`dim`/`layers`/`ctx`) must match.
+
+### 3.22 `init Transformer [vocab=256, dim=…, layers=…, ctx=…]`
+
+**Causal transformer language model** (v0.14): a byte-level (vocab = 256) decoder-only transformer. Token + learned positional embeddings, then `layers` pre-norm blocks — each: RMSNorm → causal self-attention (`Q·Kᵀ/√d`, strict causal mask, row-wise softmax, W_o, residual) → RMSNorm → 2-layer GELU FFN (hidden = 4·dim) → residual — then a final RMSNorm and a **weight-tied LM head** (logits = h @ Eᵀ). All weights and activations live in static arena memory; every loop is a fixed order, so runs are byte-identical across platforms.
+
+- `vocab` must be 256 (byte-level); `dim` ∈ [8, 256]; `layers` ∈ [1, 4]; `ctx` ∈ [8, 128]. ffn hidden = 4·dim.
+- Deterministic init from the engine's fixed xorshift stream (small uniform weights, gains at 1).
+
+### 3.23 `train_lm Transformer("<corpus>") epochs=N lr=F`
+
+**Next-token training** (v0.14): reads the corpus as raw bytes, splits it into `ctx`-sized chunks, and for each chunk runs a forward pass + full **analytical cross-entropy backpropagation** + one SGD step (global gradient-norm clip at 1.0, linear lr decay to 10% over the run). Reports first-epoch and final CE against the uniform baseline `ln(256) ≈ 5.545`.
+
+### 3.24 `generate Transformer("<prompt>") max_tokens=N [temp=F] [seed=S] -> name`
+
+**Autoregressive generation** (v0.14): samples bytes one at a time from the model's logits (temperature-scaled softmax, the engine's xorshift PRNG), stopping at the EOS newline or `max_tokens` (1..1024). Deterministic per `seed`. The full continuation (prompt + generated) is stored under `name` for `speak`.
+
+### 3.25 `save Transformer "<file>" [quant=f32|q8]` / `load Transformer "<file>"`
+
+**v5 serialization for transformers** (v0.14): writes the transformer in the v5 format with `model_type = 2` (header carries `vocab`/`dim`/`layers`/`ctx`; payload blocks use the same per-group quantization as MLP brains, `f32` or `q8`). `load` validates magic, version, model type, config, exact size, and finite weights. This is the structure the open-weight converter (Qwen/SmolLM → anaf) will target.
+
+### 3.26 `check_causal Transformer` / `gradcheck Transformer`
+
+**Correctness gates** (v0.14): `check_causal` verifies the causal mask — changing a future token leaves every earlier hidden state bit-identical. `gradcheck` verifies the analytical backward pass against central finite differences across all 11 weight tensors (torch-style rel+abs criterion) and fails loudly on any mismatch.
 
 ## 4. Static Memory Limits
 
@@ -229,20 +253,24 @@ Honest evaluation (v0.9; CE metrics from v0.10): scores the file as one sequence
 | :---------- | :------ | :----------------------------------- |
 | `MAX_VARS`  | 64      | named variables                      |
 | `MAX_NAME`  | 64      | name buffer (63 chars + NUL)         |
-| `MAX_TENSOR`| 16,384  | elements per tensor                  |
+| `MAX_TENSOR`| 32,768  | elements per tensor                  |
 | `MAX_DIM`   | 512     | max neurons in any one layer         |
 | `MAX_TRANS` | 8       | max weight matrices (up to 7 hidden layers) |
 | `MAX_LINE`  | 512     | source line buffer                   |
 | `MAX_CSV_COLS` | 512  | columns per CSV row                  |
 | `MAX_WORD_LEN` | 24  | vocabulary word buffer               |
 | `MAX_ANSWER_LEN` | 160 | Q&A answer text buffer            |
-| `MAX_ANSWERS` | 16    | Q&A answers                          |
+| `MAX_ANSWERS` | 64    | Q&A answers                          |
 | `MAX_STREAM`| 100,000,000 | hard cap on streamed steps       |
 | `GEN_CHARS` | 64    | fixed character alphabet (compile-time constant) |
 | `MAX_GEN_CHARS` | 262,144 | corpus characters (static id arena) |
 | `MAX_GEN_OUT` | 4,096 | generation output budget (characters) |
+| `MAX_TD` (transformer) | 256 | transformer dim (v0.14) |
+| `MAX_TL` (transformer) | 4 | transformer layers (v0.14) |
+| `MAX_TCTX` (transformer) | 128 | transformer context window (v0.14) |
+| `T_MAX_GEN` | 1,024 | transformer generation cap (v0.14) |
 
-The interpreter's total memory is fixed at compile time (~30 MB of virtual address space at v0.11 limits — the brain arena alone is ~18 MB at 512×8 layers; untouched pages cost no physical RAM). No allocator is ever invoked at runtime. Practical ceiling: ~2.4M parameters in doubles (~19 MB resident); quantized v5 files cut that 4–16× on disk.
+The interpreter's total memory is fixed at compile time (~30 MB of virtual address space at v0.11 limits for the MLP brain arena, plus the transformer statics at v0.14; untouched pages cost no physical RAM). No allocator is ever invoked at runtime. Practical ceiling: ~2.4M parameters in doubles for MLP brains; quantized v5 files cut that 4–16× on disk. Transformers cap at dim 256 / 4 layers / ctx 128 in v0.14 (the open-weight converter will raise these as needed).
 
 ## 5. Error Handling
 

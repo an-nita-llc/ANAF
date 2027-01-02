@@ -21,10 +21,11 @@ Inspired by the open-source spirit of Linux: strip away the bloat, keep everythi
 - **The Language Builds the Website** — `export_web` bakes Africa's trained weights into one static HTML file with a live in-browser playground: host it anywhere, even GitHub Pages.
 - **A Whole Website, One Command** — `export_site` generates the full multi-page site: splash, onboarding deck, AI + language info pages, and an AnnitaPlug-style live chat — all baked into static HTML/CSS/JS, no server, no login.
 - **It Talks Back** — `chat Africa` opens an interactive conversation in your terminal, and `export_web ... layout="chat"` ships that same conversation to the web: bubbles, turn-by-turn input, and recurrent memory running entirely in the visitor's browser.
-- **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated knowledge base (103 words, 28 answers: Liberian counties, languages, geography, exports), with an honest confidence floor and held-out-tested generalization (**22/22 unseen phrasings**) — and the website's chat runs the same brain live from a quantized shard.
+- **It Answers Questions** — `qa Africa` is word-level neural Q&A over a curated **Pan-African** knowledge base (148 words, 52 answers: Liberian counties, regional blocs AU/ECOWAS/EAC/SADC, capitals, landmarks, and greetings across nine African languages), with an honest confidence floor and held-out-tested generalization (**43/43 unseen phrasings**) — and the website's chat runs the same brain live from a quantized shard. *Built in Liberia for all of Africa — and low-resource hardware everywhere.*
 - **It Writes Its Own Language** — `train_chars` + `generate Africa`: a character-level model with a softmax cross-entropy head, trained on the repo's own `.anaf` source — 58% top-1 next-character accuracy, perplexity 5.0 (uniform = 64) — with deterministic seeded sampling, temperature, top-k and a repetition penalty.
 - **Quantized brains, million-parameter ceiling** — Brain v5 files are portable little-endian layouts with `q8`/`q4` per-group quantization: a 1.05M-parameter model trains end-to-end on a laptop in ~26 s and ships as a 668 KB file; the engine's ceiling is now ~2.4M parameters in ~30 MB of (lazily-touched) static memory.
 - **Sharded brain runtime** — the chat fetches its brain as a v5 q8 shard (`anaf_qa.w5`) and dequantizes it client-side: the same format and loader work at any model size, so the site can serve 1M–100M parameter shards from static hosting with zero server.
+- **A causal transformer engine** — `init Transformer` builds a byte-level decoder-only transformer (embeddings, pre-norm RMSNorm, causal self-attention, GELU FFN, weight-tied LM head) with full analytical backpropagation; `train_lm` trains it on raw bytes, `generate Transformer` samples autoregressively, and `gradcheck`/`check_causal` verify the backward pass and the causal mask as first-class gates. v5 `save`/`load`/`merge` support transformer weights — the structure the open-weight converter (Qwen/SmolLM → anaf) will target.
 - **It drafts its own programs** — `judge` audits any `.anaf` file's syntax line by line (never executes); `draft Africa` samples K candidate programs, judges every line, and prints the best with per-line verdicts — validity-gated generation that is honest about what parses.
 - **100% Offline & Private** — your code, data, and trained weights never leave your machine.
 - **Strict & Predictable** — fixed arena memory with bounds checking on every input. No dynamic allocation, no pointers in user scripts, no memory-corruption bugs by design.
@@ -290,7 +291,12 @@ One command per line. `//` starts a comment. Full details in [`lang/docs/SPEC.md
 | `score_chars "<file>"` | Honest evaluation: top-1 next-char accuracy, mean CE (nats) and perplexity on a held-out file. |
 | `judge "<file>"` | Static syntax audit of a `.anaf` file: per-line verdicts + valid rate; never executes anything. |
 | `draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt="..."]` | Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line `ok`/`BAD` verdicts. |
-| `merge "A" + "B" -> "C" [ratio=F]` | Model soup: blends two v5 brains of identical topology element-wise; the merged brain becomes the live brain. |
+| `merge "A" + "B" -> "C" [ratio=F]` | Model soup: blends two v5 brains of identical topology element-wise; the merged brain becomes the live brain. Works for MLP brains and transformers (v0.14). |
+| `init Transformer [vocab=256, dim=…, layers=…, ctx=…]` | Byte-level causal transformer LM: token+positional embeddings, pre-norm RMSNorm, causal self-attention (Q/K/V/W_o), GELU FFN, weight-tied LM head (v0.14). |
+| `train_lm Transformer("<corpus>") epochs=N lr=F` | Next-token training over raw bytes with full analytical cross-entropy backpropagation; per-chunk SGD with linear lr decay (v0.14). |
+| `generate Transformer("<prompt>") max_tokens=N [temp=F] [seed=S] -> name` | Autoregressive byte-level generation; stops at the EOS newline or `max_tokens`; deterministic per seed; the reply is stored for `speak` (v0.14). |
+| `save Transformer "<file>" [quant=f32\|q8]` / `load Transformer "<file>"` | v5 serialization for transformer weights (`model_type = 2`) — the structure the open-weight converter will target (v0.14). |
+| `check_causal Transformer` / `gradcheck Transformer` | Causal-mask invariance and finite-difference backward-pass verification (v0.14). |
 
 Every input is bounds-checked: malformed scripts fail with a line number instead of corrupting memory.
 
@@ -397,6 +403,7 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 18. Trains a **1.05M-parameter network** on Iris, saves it in Brain v5 `f32`/`q8`/`q4`, reloads each and **asserts the file-size ratios and prediction drift** (quantization round-trip gate)
 19. Exports the **brain shard** (`anaf_qa.w5`, v5 q8) with the site and **asserts the magic header**, that the chat references the shard, and that `site.js` contains the v5 parser
 20. Trains two XOR brains with different learning rates, **merges them** (`merge`), and **asserts the merged brain loads, predicts, and classifies**
+21. Runs the **transformer** verification model and **asserts** the gradient check passes, the causal mask is bit-identical, training CE lands below the 5.545 uniform baseline, generation is bounded and deterministic, and the v5 f32/q8 round-trip loads (v0.14)
 
 ## Branch Model
 
@@ -423,9 +430,10 @@ Every push runs [GitHub Actions](.github/workflows/ci.yml), which automatically:
 - [x] **v0.12.1** — **The 1M-parameter brain goes live on the website**: the AI page gains a numeric playground — four measurements in, the browser fetches `anaf_iris.w5` (v5 q4, 668 KB) and classifies the iris species. Deep ReLU net ([4→512→512→512→512→3], 100 epochs) converges where deep sigmoid vanished-gradient; quantization round-trip is prediction-identical.
 - [x] **v0.12.2** — **The smarter brain**: knowledge base v2 — 62→**103 words**, 14→**28 answers** (Liberian counties, languages, Nile, Lake Piso, Providence Island, exports), chat net [62→48→14] → [103→96→28] (21,916 params), held-out evaluation 10 → **22/22**.
 - [x] **v0.13** — **The bridges**: native `merge "A" + "B" -> "C" [ratio=F]` (model soup — two v5 brains blended element-wise, dequantize-blend-save, merged brain goes live) and `tools/distill_pipeline.py` (local open-model teacher → JSONL training pairs, resume support). The open-weight converter (Qwen/SmolLM → anaf) is deferred to v0.14 — without an attention operator in the engine, converted transformer weights cannot run.
-- [ ] **v0.14** — GRU-style gated cells + embedding layer (one-hot tensors inflate ~35× — the 16,384-element cap fits ~512 characters), mini-batching; tiny causal-attention block (the prerequisite for the open-weight converter); sandboxed draft execution; drafts that are *executed* before being shown; token-by-token answer generation (honesty floor stays).
-- [ ] **v0.15** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
-- [ ] **v0.16** — Self-hosting: rewrite the interpreter in annita_africa itself.
+- [x] **v0.14** — **The smarter brain, part 2: causal transformer engine + Pan-African knowledge**. A byte-level decoder-only transformer in pure C (token+positional embeddings, pre-norm RMSNorm, causal self-attention Q/K/V/W_o, GELU FFN, weight-tied LM head) with full analytical cross-entropy backpropagation; `gradcheck Transformer` (finite-difference backward verification) and `check_causal Transformer` (causal-mask invariance) as first-class gates; v5 `save`/`load`/`merge` for transformer weights (the structure the open-weight converter will target). Pan-African knowledge base v3: 103→**148 words**, 28→**52 answers** (AU/ECOWAS/EAC/SADC, capitals, landmarks, greetings across nine African languages), held-out 22 → **43/43**. Website repositioned: *"Built in Liberia for all of Africa — and low-resource hardware everywhere."*
+- [ ] **v0.15** — GRU-style gated cells, mini-batching, sandboxed draft execution; drafts that are *executed* before being shown; token-by-token answer generation in the chat (honesty floor stays); the open-weight converter (Qwen/SmolLM → anaf) now that the attention operator exists.
+- [ ] **v0.16** — Transpiler mode (`anaf build script.anaf`) producing standalone native binaries.
+- [ ] **v0.17** — Self-hosting: rewrite the interpreter in annita_africa itself.
 
 ## Contributing
 

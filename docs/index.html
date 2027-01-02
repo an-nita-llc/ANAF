@@ -32,7 +32,7 @@
 <div class="splash-mark" aria-hidden="true">A</div>
 <div class="splash-name">anaf</div>
 <div class="splash-bar" aria-hidden="true"><div class="splash-fill"></div></div>
-<div class="splash-status">brain trained live &middot; 21916 parameters &middot; final loss 0.000093</div>
+<div class="splash-status">brain trained live &middot; 28564 parameters &middot; final loss 0.006081</div>
 <button id="splashEnter" class="btn btn-splash" type="button">Enter</button>
 </div>
 <div id="onboard" class="onboard" hidden role="dialog" aria-modal="true" aria-label="Welcome to anaf">
@@ -51,7 +51,7 @@
 <section class="ob-slide tone-accent">
 <p class="ob-eyebrow">The AI</p>
 <h2 class="ob-title">A real neural network.</h2>
-<p class="ob-desc">Trained with genuine backpropagation on a Liberia and Africa knowledge base &mdash; 103 words, 28 answers.</p>
+<p class="ob-desc">Trained with genuine backpropagation on a Liberia and Africa knowledge base &mdash; 148 words, 52 answers.</p>
 <ul class="ob-points">
 <li>Word-level question answering</li>
 <li>Honest 30% confidence floor</li>
@@ -104,14 +104,14 @@
 <div class="wrap">
 <main>
 <section class="hero">
-<p class="kicker">anaf v0.13 &middot; built from scratch in C &middot; topology [103->96->28]</p>
+<p class="kicker">anaf v0.14 &middot; built from scratch in C &middot; topology [148->96->52]</p>
 <h1>anaf</h1>
-<p class="lede">A tiny neural network built from scratch. anaf answers questions in words, entirely in your browser -- no cloud, no login, no frameworks.</p>
+<p class="lede">Built in Liberia for all of Africa -- and low-resource hardware everywhere. A tiny neural network from scratch that answers questions in words, entirely in your browser.</p>
 <div class="stats">
-<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.000093</span></div>
-<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">103 <small>words</small></span></div>
-<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">28</span></div>
-<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">21916</span></div>
+<div class="stat"><span class="stat-k">Final loss</span><span class="stat-v">0.006081</span></div>
+<div class="stat"><span class="stat-k">Vocabulary</span><span class="stat-v">148 <small>words</small></span></div>
+<div class="stat"><span class="stat-k">Answers</span><span class="stat-v">52</span></div>
+<div class="stat"><span class="stat-k">Parameters</span><span class="stat-v">28564</span></div>
 </div>
 <div class="cta-row">
 <a class="btn btn-primary" href="chat.html">Talk to anaf</a>
@@ -146,7 +146,7 @@ export_site "docs" title="anaf" tagline="..."
 <p class="kicker">More to explore</p>
 <h2>Test it, then read it.</h2>
 <div class="demo-row">
-<a class="card" href="chat.html"><span class="chip-tone t-ok">Live</span><h3>Talk to anaf</h3><p>Ask about Liberia and Africa in words &mdash; clean answers, and an honest refusal whenever it does not know.</p></a>
+<a class="card" href="chat.html"><span class="chip-tone t-ok">Live</span><h3>Talk to anaf</h3><p>Ask about Liberia and all of Africa in words &mdash; clean answers, and an honest refusal whenever it does not know.</p></a>
 <a class="card" href="qa.html"><span class="chip-tone t-brand">Classic</span><h3>QA page</h3><p>The original single-file question-answering demo, same brain, same honest floor.</p></a>
 <a class="card" href="iris.html"><span class="chip-tone t-info">Numbers</span><h3>Flower classification</h3><p>anaf sorts Iris flowers live from measurements &mdash; a numeric playground with real trained weights.</p></a>
 </div>
@@ -155,7 +155,7 @@ export_site "docs" title="anaf" tagline="..."
 <p class="kicker">The idea</p>
 <h2>What anaf is.</h2>
 <p class="lede">anaf is two things in one repository: a tiny programming language (one command per line, static memory, fail-fast errors) and a neural engine driven by that language's scripts. The networks are real &mdash; genuine backpropagation over real datasets &mdash; but small enough to see inside: every weight is a number you can read in the page source, and every training run is reproducible down to the byte.</p>
-<p class="lede">This website is the proof: one <code>.anaf</code> script trained a brain on a Liberia &amp; Africa knowledge base and the engine compiled the entire site &mdash; every byte of HTML, CSS and JavaScript &mdash; from its own registry and constants. No frameworks were involved. No server was consulted. The chat runs that trained brain inside your own browser.</p>
+<p class="lede">This website is the proof: one <code>.anaf</code> script trained a brain on a Pan-African knowledge base and the engine compiled the entire site &mdash; every byte of HTML, CSS and JavaScript &mdash; from its own registry and constants. No frameworks were involved. No server was consulted. The chat runs that trained brain inside your own browser.</p>
 </section>
 <section class="sect prose">
 <p class="kicker">History</p>
@@ -166,7 +166,7 @@ export_site "docs" title="anaf" tagline="..."
 <tr><td><code>v0.1</code></td><td>Standalone C interpreter: static arena, two-layer MLP, binary brains, first CI gate</td></tr>
 <tr><td><code>v0.3</code></td><td>Deep networks (4 hidden layers), relu/tanh, recurrent state, 1M-step streaming in constant RAM</td></tr>
 <tr><td><code>v0.5</code></td><td>Terminal conversation with memory; real data pipeline (Monrovia weather, World Bank indicators)</td></tr>
-<tr><td><code>v0.6</code></td><td>Words: word-level Q&amp;A with an honest confidence floor &mdash; now 22/22 held-out</td></tr>
+<tr><td><code>v0.6</code></td><td>Words: word-level Q&amp;A with an honest confidence floor &mdash; now 43/43 held-out</td></tr>
 <tr><td><code>v0.8</code></td><td><code>export_site</code>: the language builds its own multi-page website</td></tr>
 <tr><td><code>v0.9</code></td><td>A pen: character-level generation over a fixed alphabet, trained on its own source</td></tr>
 <tr><td><code>v0.10</code></td><td>A judge: softmax CE head (brain v4), static syntax <code>judge</code>, validity-gated <code>draft</code></td></tr>

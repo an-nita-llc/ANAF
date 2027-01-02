@@ -33,7 +33,7 @@
 <p class="kicker">The language</p>
 <h1>anaf</h1>
 <p class="lede">One command per line. Static memory. Fail fast. Built in standard C with zero dependencies &mdash; and it builds this website with <code>export_site</code>.</p>
-<p><span class="chip-tone t-brand">version 0.13</span></p>
+<p><span class="chip-tone t-brand">version 0.14</span></p>
 </section>
 <section class="sect prose">
 <p class="kicker">The name</p>
@@ -80,7 +80,14 @@
 <tr><td><code>score_chars</code></td><td><code>score_chars &lt;file&gt;</code></td><td>Honest evaluation: top-1 next-char accuracy, mean cross-entropy and perplexity on a held-out file.</td></tr>
 <tr><td><code>judge</code></td><td><code>judge &lt;file&gt;</code></td><td>Static syntax audit of a .anaf file: per-line verdicts and valid rate; never executes anything.</td></tr>
 <tr><td><code>draft</code></td><td><code>draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]</code></td><td>Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts.</td></tr>
-<tr><td><code>merge</code></td><td><code>merge &quot;A&quot; + &quot;B&quot; -&gt; &quot;C&quot; [ratio=F]</code></td><td>Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain.</td></tr>
+<tr><td><code>merge</code></td><td><code>merge &quot;A&quot; + &quot;B&quot; -&gt; &quot;C&quot; [ratio=F]</code></td><td>Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain. Works for MLP brains and transformers (v0.14).</td></tr>
+<tr><td><code>init Transformer</code></td><td><code>init Transformer [vocab=256, dim=64, layers=2, ctx=64]</code></td><td>Byte-level causal transformer language model: token+positional embeddings, pre-norm RMSNorm, causal self-attention (Q/K/V/W_o), GELU FFN, weight-tied LM head (v0.14).</td></tr>
+<tr><td><code>train_lm</code></td><td><code>train_lm Transformer(&quot;corpus.txt&quot;) epochs=N lr=F</code></td><td>Next-token training over raw bytes with full analytical backpropagation of the cross-entropy loss; per-chunk SGD with linear lr decay (v0.14).</td></tr>
+<tr><td><code>generate Transformer</code></td><td><code>generate Transformer(&quot;prompt&quot;) max_tokens=N [temp=F] [seed=S] -&gt; name</code></td><td>Autoregressive byte-level generation; stops at the EOS newline or max_tokens; deterministic per seed; the reply is stored for speak (v0.14).</td></tr>
+<tr><td><code>save Transformer</code></td><td><code>save Transformer &quot;file&quot; [quant=f32|q8]</code></td><td>Serializes the transformer in the v5 format (model_type 2) with optional q8 block quantization (v0.14).</td></tr>
+<tr><td><code>load Transformer</code></td><td><code>load Transformer &quot;file&quot;</code></td><td>Loads and validates a transformer brain file: magic, version, model type, config, finite weights (v0.14).</td></tr>
+<tr><td><code>check_causal</code></td><td><code>check_causal Transformer</code></td><td>Verifies the causal mask: changing a future token must leave every earlier hidden state bit-identical (v0.14).</td></tr>
+<tr><td><code>gradcheck</code></td><td><code>gradcheck Transformer</code></td><td>Finite-difference verification of the analytical backward pass across every weight tensor (v0.14).</td></tr>
 </tbody>
 </table>
 </section>
@@ -93,14 +100,14 @@
 <tbody>
 <tr><td><code>MAX_VARS</code></td><td>64</td><td>named variables</td></tr>
 <tr><td><code>MAX_NAME</code></td><td>64</td><td>name buffer (chars + NUL)</td></tr>
-<tr><td><code>MAX_TENSOR</code></td><td>16384</td><td>elements per tensor</td></tr>
+<tr><td><code>MAX_TENSOR</code></td><td>32768</td><td>elements per tensor</td></tr>
 <tr><td><code>MAX_DIM</code></td><td>512</td><td>max neurons in any one layer</td></tr>
 <tr><td><code>MAX_TRANS</code></td><td>8</td><td>weight matrices (up to 4 hidden layers)</td></tr>
 <tr><td><code>MAX_LINE</code></td><td>512</td><td>source line buffer</td></tr>
 <tr><td><code>MAX_CSV_COLS</code></td><td>512</td><td>columns per CSV row</td></tr>
 <tr><td><code>MAX_WORD_LEN</code></td><td>24</td><td>vocabulary word length</td></tr>
 <tr><td><code>MAX_ANSWER_LEN</code></td><td>160</td><td>Q&amp;A answer text length</td></tr>
-<tr><td><code>MAX_ANSWERS</code></td><td>32</td><td>Q&amp;A answers (output layer)</td></tr>
+<tr><td><code>MAX_ANSWERS</code></td><td>64</td><td>Q&amp;A answers (output layer)</td></tr>
 <tr><td><code>MAX_STREAM</code></td><td>100000000</td><td>hard cap on streamed steps</td></tr>
 </tbody>
 </table>

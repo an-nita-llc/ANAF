@@ -15,7 +15,7 @@
 #  then update the numbers printed at the end inside
 #  africa/models/qa/qa.anaf.
 #
-#  Limits enforced (anaf.c): <= 512 words (MAX_DIM), <= 32 answers
+#  Limits enforced (anaf.c): <= 512 words (MAX_DIM), <= 64 answers
 #  (MAX_ANSWERS), words + answers <= 512 CSV columns (MAX_CSV_COLS).
 # ============================================================
 
@@ -110,6 +110,63 @@ $KB = @(
     @{ a = "algeria is the largest country in africa";
        q = @("what is the largest country in africa", "which african country is the biggest", "name the biggest country in africa") },
 
+    # ---------- v0.14: Pan-African expansion ----------
+    # regional organizations
+    @{ a = "the african union is a continental organization of 55 member states";
+       q = @("what is the african union", "tell me about the african union", "what does the african union do") },
+    @{ a = "the african union headquarters is in addis ababa ethiopia";
+       q = @("where is the african union", "where is the african union headquarters", "african union headquarters location") },
+    @{ a = "ecowas is the economic community of west african states";
+       q = @("what is ecowas", "tell me about ecowas", "what does ecowas stand for") },
+    @{ a = "ecowas unites the states of west africa";
+       q = @("which region does ecowas cover", "ecowas west africa", "what region is ecowas in") },
+    @{ a = "the east african community is known as eac";
+       q = @("what is eac", "tell me about eac", "what is the east african community") },
+    @{ a = "sadc is the southern african development community";
+       q = @("what is sadc", "tell me about sadc", "what region does sadc cover") },
+
+    # major african capitals
+    @{ a = "cairo is the capital of egypt";
+       q = @("what is the capital of egypt", "capital of egypt", "which city is the capital of egypt") },
+    @{ a = "abuja is the capital of nigeria";
+       q = @("what is the capital of nigeria", "capital of nigeria", "which city is the capital of nigeria") },
+    @{ a = "nairobi is the capital of kenya";
+       q = @("what is the capital of kenya", "capital of kenya", "which city is the capital of kenya") },
+    @{ a = "accra is the capital of ghana";
+       q = @("what is the capital of ghana", "capital of ghana", "which city is the capital of ghana") },
+    @{ a = "pretoria is a capital city of south africa";
+       q = @("what is the capital of south africa", "capital of south africa", "which city is a capital of south africa") },
+    @{ a = "kinshasa is the capital of the dr congo";
+       q = @("what is the capital of dr congo", "capital of the dr congo", "which city is the capital of congo") },
+
+    # landmarks and geography
+    @{ a = "victoria falls is a famous waterfall on the zambezi river";
+       q = @("what is victoria falls", "tell me about victoria falls", "where is victoria falls") },
+    @{ a = "lake victoria is the largest lake in africa";
+       q = @("what is the largest lake in africa", "which lake is the largest in africa", "tell me about lake victoria") },
+    @{ a = "madagascar is the largest island in africa";
+       q = @("what is the largest island in africa", "which island is the largest in africa", "tell me about madagascar", "name the largest african island", "which african island is the largest") },
+    @{ a = "africa has 54 countries";
+       q = @("how many countries are in africa", "how many countries does africa have", "number of countries in africa") },
+    @{ a = "nigeria is the most populous country in africa";
+       q = @("what is the most populous country in africa", "which african country has the most people", "most populated country in africa") },
+
+    # greetings across african languages
+    @{ a = "jambo is a swahili greeting meaning hello";
+       q = @("how do you say hello in swahili", "swahili greeting", "what does jambo mean") },
+    @{ a = "sawubona is a zulu greeting meaning hello";
+       q = @("how do you say hello in zulu", "zulu greeting", "what does sawubona mean") },
+    @{ a = "sannu is a hausa greeting meaning hello";
+       q = @("how do you say hello in hausa", "hausa greeting", "what does sannu mean") },
+    @{ a = "selam is an amharic greeting meaning peace";
+       q = @("how do you say hello in amharic", "amharic greeting", "what does selam mean") },
+    @{ a = "mbote is a lingala greeting meaning hello";
+       q = @("how do you say hello in lingala", "lingala greeting", "what does mbote mean") },
+    @{ a = "bawo ni is a yoruba greeting asking how you are";
+       q = @("how do you say hello in yoruba", "yoruba greeting", "what does bawo mean") },
+    @{ a = "how you dey is liberian kolokwa for how are you";
+       q = @("how do you say how are you in kolokwa", "kolokwa greeting", "what does how you dey mean") },
+
     # LAST entry must be the fallback (trained on all-zero rows)
     @{ a = "i do not know that yet -- ask about the capital flag language counties rivers mountains desert nile or say hello";
        q = @() }
@@ -151,11 +208,33 @@ $heldOut = @(
     "does liberia grow rubber|rubber and cocoa are major export crops",
     "thank you very much|you are welcome",
     "are you okay today|i am doing well",
-    "what is the biggest country in africa|algeria is the largest country in africa"
+    "what is the biggest country in africa|algeria is the largest country in africa",
+    # v0.14 Pan-African held-out phrasings (paraphrases, not in training)
+    "what is the african union organization|the african union is a continental organization of 55",
+    "where is the african union based|the african union headquarters is in addis ababa",
+    "ecowas region|ecowas unites the states of west africa",
+    "east african community name|the east african community is known as eac",
+    "sadc full name|sadc is the southern african development community",
+    "egypt capital city|cairo is the capital of egypt",
+    "nigeria capital city|abuja is the capital of nigeria",
+    "kenya capital city|nairobi is the capital of kenya",
+    "ghana capital city|accra is the capital of ghana",
+    "south africa capital city|pretoria is a capital city of south africa",
+    "victoria falls river|victoria falls is a famous waterfall on the zambezi",
+    "largest african lake|lake victoria is the largest lake in africa",
+    "which african island is big|madagascar is the largest island in africa",
+    "how many countries in africa|africa has 54 countries",
+    "most populated african nation|nigeria is the most populous country in africa",
+    "swahili greeting word|jambo is a swahili greeting meaning hello",
+    "zulu greeting word|sawubona is a zulu greeting meaning hello",
+    "hausa greeting word|sannu is a hausa greeting meaning hello",
+    "amharic greeting word|selam is an amharic greeting meaning peace",
+    "lingala greeting word|mbote is a lingala greeting meaning hello",
+    "kolokwa how you dey phrase|how you dey is liberian kolokwa"
 )
 
 # ---------- Guards ----------
-if ($KB.Count -gt 32) { throw "knowledge base has $($KB.Count) answers -- max is 32" }
+if ($KB.Count -gt 64) { throw "knowledge base has $($KB.Count) answers -- max is 64" }
 if ($KB[$KB.Count - 1].q.Count -ne 0) { throw "the LAST knowledge base entry must be the fallback (no question templates)" }
 
 # ---------- Build vocabulary from question words ----------

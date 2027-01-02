@@ -178,6 +178,20 @@ jobs:
           ./anaf j_m.anaf > j_m_out.txt 2>&1
           grep -q "0 invalid" j_m_out.txt || { echo "judge failed on bench script"; exit 1; }
 
+      - name: Transformer engine (v0.14) -- gradients, causal mask, generation, v5 round-trip
+        run: |
+          ./anaf africa/models/transformer/tiny_lm.anaf > tf_out.txt 2>&1
+          grep -q "gradient check: PASS" tf_out.txt || { echo "transformer gradcheck failed"; exit 1; }
+          grep -q "causal mask check: PASS" tf_out.txt || { echo "transformer causal check failed"; exit 1; }
+          grep -q "train_lm complete" tf_out.txt || { echo "transformer training failed"; exit 1; }
+          # CE must land well below the 5.545 uniform baseline
+          grep -qE "final CE=[0-4]\." tf_out.txt || { echo "transformer CE not below baseline"; exit 1; }
+          grep -q "generated" tf_out.txt || { echo "transformer generation failed"; exit 1; }
+          grep -q "loaded transformer" tf_out.txt || { echo "transformer v5 load failed"; exit 1; }
+          # determinism: same script twice must produce byte-identical output
+          ./anaf africa/models/transformer/tiny_lm.anaf > tf_out2.txt 2>&1
+          diff tf_out.txt tf_out2.txt > /dev/null || { echo "transformer not deterministic"; exit 1; }
+
       - name: Corrupted brain files are rejected (hardening)
         run: |
           cp africa_xor.bin corrupt_nan.bin

@@ -1,0 +1,46 @@
+// tiny_lm.anaf -- v0.14 transformer verification model
+//
+// The five v0.14 gates:
+//   (a) gradcheck: the analytical backward pass matches finite
+//       differences across all 11 weight tensors (the crown-jewel gate --
+//       proves the cross-entropy backpropagation is correct),
+//   (b) cross-entropy drops well below the uniform baseline (5.545 nats
+//       for a 256-symbol vocabulary),
+//   (c) causal mask: changing a FUTURE token leaves every earlier hidden
+//       state bit-identical (check_causal, before and after training),
+//   (d) autoregressive generate stops cleanly at the EOS newline or
+//       max_tokens, deterministically for a fixed seed,
+//   (e) v5 serialization round-trip: save f32 + q8, reload q8, and the
+//       transformer still generates (the path the open-weight converter
+//       will target).
+//
+// Corpus: africa/datasets/corpus/tiny_lm.txt (repetitive Pan-African
+// sentences, 814 bytes). dim=32, lr=0.02, 100 epochs converge in well
+// under a minute on a laptop and land CE ~2.3, far below the 5.545 floor.
+
+init Transformer [vocab=256, dim=32, layers=2, ctx=32]
+
+// (a) backward pass is correct BEFORE any training
+gradcheck Transformer
+
+// (c) causal mask holds on the random init
+check_causal Transformer
+
+// (b) train: CE must fall well below the 5.545 uniform baseline
+train_lm Transformer("africa/datasets/corpus/tiny_lm.txt") epochs=100 lr=0.02
+
+// (c) causal mask still holds after training
+check_causal Transformer
+
+// (d) generation: bounded by max_tokens, deterministic per seed
+generate Transformer("the nile is") max_tokens=16 temp=0.1 -> g1
+speak g1
+generate Transformer("the nile is") max_tokens=16 temp=0.1 -> g2
+speak g2
+
+// (e) v5 round-trip: save f32 and q8, reload the q8 shard, generate again
+save Transformer "tiny_lm_f32.v5" quant=f32
+save Transformer "tiny_lm_q8.v5" quant=q8
+load Transformer "tiny_lm_q8.v5"
+generate Transformer("the nile is") max_tokens=16 temp=0.1 -> g3
+speak g3

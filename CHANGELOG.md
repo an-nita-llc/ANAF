@@ -3,6 +3,26 @@
 All notable changes to this project will be documented in this file.
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versioning follows semantic versioning.
 
+## [Unreleased] — v0.14 (the smarter brain, part 2: causal transformer engine + Pan-African knowledge)
+
+### Added
+
+- **Causal transformer attention engine** — a byte-level (vocab=256) decoder-only transformer in pure standard C: token + learned positional embeddings, L pre-norm blocks (RMSNorm → causal multi-head-less self-attention with Q/K/V/W_o → residual; RMSNorm → 2-layer GELU FFN → residual), final RMSNorm and a **weight-tied LM head** (logits = h @ Eᵀ). Full **analytical cross-entropy backpropagation**. New commands: `init Transformer [vocab=256, dim=…, layers=…, ctx=…]`, `train_lm Transformer("corpus") epochs=N lr=F`, `generate Transformer("prompt") max_tokens=N [temp=F] [seed=S] -> name`, `save`/`load Transformer`, `check_causal Transformer`, `gradcheck Transformer`. Limits: dim ≤ 256, layers ≤ 4, ctx ≤ 128, ffn = 4·dim. All static arena, fixed-order loops — byte-identical reruns (no OpenMP, by design).
+- **`gradcheck Transformer`** — finite-difference verification of the analytical backward pass across all 11 weight tensors (torch-style rel+abs criterion). This gate caught two real bugs during development (an in-place FFN-residual mutation that corrupted the norm input, and a stride bug in the K-gradient buffer) before they could silently degrade training.
+- **v5 serialization for transformers** (`model_type = 2`): `save Transformer "file" [quant=f32|q8]` / `load Transformer "file"`, and `merge` now blends two transformer brains element-wise (dequantize → blend → save f32). This is the exact structure the open-weight converter (Qwen/SmolLM → anaf) will target next.
+- **`africa/models/transformer/tiny_lm.anaf`** — the verification model: gradient check, causal-mask check (before + after training), training to CE well below the 5.545 uniform baseline, bounded deterministic generation, and an f32/q8 v5 round-trip. Runs in ~56 s on a laptop.
+- **Pan-African knowledge base v3** — the Q&A brain grew from 103 words / 28 answers / 98 rows to **148 words / 52 answers / 172 rows**: regional organizations (AU, ECOWAS, EAC, SADC), major capitals (Cairo, Abuja, Nairobi, Accra, Pretoria, Kinshasa), landmarks (Victoria Falls, Lake Victoria, Madagascar), continental facts (54 countries, Nigeria most populous), and **greetings across nine African languages** (Swahili, Zulu, Hausa, Amharic, Lingala, Yoruba, Liberian Kolokwa). Held-out evaluation grew 22 → **43 phrasings, all passing**. `MAX_ANSWERS` 32 → 64, `MAX_TENSOR` 16,384 → 32,768 to fit the larger KB.
+- **CI**: transformer gate (gradcheck + causal + training + CE-below-baseline + generation + v5 load + determinism diff).
+
+### Changed
+
+- **Website positioning** — copy and tagline move from Liberia-only framing to **"Built in Liberia for all of Africa — and low-resource hardware everywhere."** Site version banner 0.14. Chat brain retrained on the Pan-African KB ([148 → 96 → 52], 28,564 params, 33 KB q8 shard).
+- QA training epochs reduced 20000 → 10000 (the larger model converges to 43/43 held-out well before the old budget; ~95 s instead of ~190 s).
+
+### Verified
+
+- Strict compile `-Wall -Wextra -Werror` zero warnings. Gradient check PASS on all 11 tensors. Causal mask bit-identical before and after training. CE 5.33 → 2.32 (baseline 5.545). Generation deterministic (same seed → byte-identical) and bounded by `max_tokens`. v5 f32 (135,872 B) and q8 (38,260 B) round-trip. QA held-out **43/43**. Site deterministic 15/15 files, `node --check` clean.
+
 ## [Unreleased] — v0.11 (Brain v5: quantized storage + the million-parameter ceiling)
 
 ### Added
@@ -67,7 +87,7 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/); versi
 
 - Strict compile `-Wall -Wextra -Werror` zero warnings. Merge end-to-end: brain_a (1000 epochs, lr 0.05) + brain_b (10000 epochs, lr 0.5) → merged at ratio 0.5 → predictions interpolate between the parents (m1 0.83, m2 0.31). Judge accepts the merge syntax. The 1M-parameter deep ReLU iris brain (100 epochs, ~2 min) classifies all three demo species at 100%/100%/99.8%.
 
-## [Unreleased] — v0.10.2 (depth everywhere, wide AI, CI trigger truth)
+## [Unreleased] — v0.12.2 (the smarter brain: knowledge base v2, 22/22 held-out)
 
 ### Added
 

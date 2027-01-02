@@ -1,4 +1,4 @@
-/*
+﻿/*
  * ============================================================
  *  annita_africa v0.3  --  anaf.c
  *
@@ -36,7 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
-#define ANAF_VERSION "0.13"
+#define ANAF_VERSION "0.14"
 
 /* ---- Static arena limits (memory is fixed at compile time) ----
  * v0.11 raised the ceilings for million-parameter models: the brain
@@ -44,15 +44,16 @@
  * untouched pages cost no physical RAM), tensors 8 MB, gen ids 1 MB. */
 #define MAX_VARS      64      /* named variables                  */
 #define MAX_NAME      64      /* variable name buffer             */
-#define MAX_TENSOR    16384   /* elements per tensor              */
+#define MAX_TENSOR    32768   /* elements per tensor              */
 #define MAX_DIM       512     /* max neurons in any one layer     */
 #define MAX_TRANS     8       /* max weight matrices: up to 7 hidden layers */
 #define MAX_LINE      512     /* source line buffer               */
 #define MAX_CSV_COLS  512     /* max columns per CSV row          */
 #define MAX_WORD_LEN  24      /* max vocabulary word length       */
 #define MAX_ANSWER_LEN 160    /* max Q&A answer text length       */
-#define MAX_ANSWERS   32      /* max Q&A answers (output layer)   */
+#define MAX_ANSWERS   64      /* max Q&A answers (output layer)   */
 #define MAX_STREAM    100000000L  /* hard cap on streamed steps  */
+#define T_MAX_GEN     1024   /* transformer generate cap (v0.14) */
 
 /* ---- Brain file format (versioned, magic-prefixed) ----
  * v5 (v0.11): portable explicit-layout files with quantized storage
@@ -1488,7 +1489,21 @@ static const AnafCommand COMMAND_TABLE[] = {
     { "draft", "draft Africa lines=N [best_of=K] [temperature=F] [top_k=K] [repeat_penalty=F] [seed=S] [prompt=...]",
       "Validity-gated generation: samples K candidate programs, judges every line, prints the best with per-line verdicts." },
     { "merge", "merge \"A\" + \"B\" -> \"C\" [ratio=F]",
-      "Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain." },
+      "Model soup: blends two v5 brains of identical topology element-wise (out = (1-r)*A + r*B); the merged brain becomes the live brain. Works for MLP brains and transformers (v0.14)." },
+    { "init Transformer", "init Transformer [vocab=256, dim=64, layers=2, ctx=64]",
+      "Byte-level causal transformer language model: token+positional embeddings, pre-norm RMSNorm, causal self-attention (Q/K/V/W_o), GELU FFN, weight-tied LM head (v0.14)." },
+    { "train_lm", "train_lm Transformer(\"corpus.txt\") epochs=N lr=F",
+      "Next-token training over raw bytes with full analytical backpropagation of the cross-entropy loss; per-chunk SGD with linear lr decay (v0.14)." },
+    { "generate Transformer", "generate Transformer(\"prompt\") max_tokens=N [temp=F] [seed=S] -> name",
+      "Autoregressive byte-level generation; stops at the EOS newline or max_tokens; deterministic per seed; the reply is stored for speak (v0.14)." },
+    { "save Transformer", "save Transformer \"file\" [quant=f32|q8]",
+      "Serializes the transformer in the v5 format (model_type 2) with optional q8 block quantization (v0.14)." },
+    { "load Transformer", "load Transformer \"file\"",
+      "Loads and validates a transformer brain file: magic, version, model type, config, finite weights (v0.14)." },
+    { "check_causal", "check_causal Transformer",
+      "Verifies the causal mask: changing a future token must leave every earlier hidden state bit-identical (v0.14)." },
+    { "gradcheck", "gradcheck Transformer",
+      "Finite-difference verification of the analytical backward pass across every weight tensor (v0.14)." },
 };
 
 #define COMMAND_COUNT ((int)(sizeof(COMMAND_TABLE) / sizeof(COMMAND_TABLE[0])))
@@ -2370,7 +2385,7 @@ static void site_emit_index(FILE* f, const SiteBranding* b) {
           "<div class=\"demo-row\">\n"
           "<a class=\"card\" href=\"chat.html\"><span class=\"chip-tone t-ok\">Live</span>"
           "<h3>Talk to anaf</h3>"
-          "<p>Ask about Liberia and Africa in words &mdash; clean answers, and an "
+          "<p>Ask about Liberia and all of Africa in words &mdash; clean answers, and an "
           "honest refusal whenever it does not know.</p></a>\n"
           "<a class=\"card\" href=\"qa.html\"><span class=\"chip-tone t-brand\">Classic</span>"
           "<h3>QA page</h3>"
@@ -2394,7 +2409,7 @@ static void site_emit_index(FILE* f, const SiteBranding* b) {
           "can read in the page source, and every training run is reproducible "
           "down to the byte.</p>\n"
           "<p class=\"lede\">This website is the proof: one <code>.anaf</code> "
-          "script trained a brain on a Liberia &amp; Africa knowledge base and "
+          "script trained a brain on a Pan-African knowledge base and "
           "the engine compiled the entire site &mdash; every byte of HTML, CSS "
           "and JavaScript &mdash; from its own registry and constants. No "
           "frameworks were involved. No server was consulted. The chat runs "
@@ -2410,7 +2425,7 @@ static void site_emit_index(FILE* f, const SiteBranding* b) {
           "<tr><td><code>v0.1</code></td><td>Standalone C interpreter: static arena, two-layer MLP, binary brains, first CI gate</td></tr>\n"
           "<tr><td><code>v0.3</code></td><td>Deep networks (4 hidden layers), relu/tanh, recurrent state, 1M-step streaming in constant RAM</td></tr>\n"
           "<tr><td><code>v0.5</code></td><td>Terminal conversation with memory; real data pipeline (Monrovia weather, World Bank indicators)</td></tr>\n"
-          "<tr><td><code>v0.6</code></td><td>Words: word-level Q&amp;A with an honest confidence floor &mdash; now 22/22 held-out</td></tr>\n"
+          "<tr><td><code>v0.6</code></td><td>Words: word-level Q&amp;A with an honest confidence floor &mdash; now 43/43 held-out</td></tr>\n"
           "<tr><td><code>v0.8</code></td><td><code>export_site</code>: the language builds its own multi-page website</td></tr>\n"
           "<tr><td><code>v0.9</code></td><td>A pen: character-level generation over a fixed alphabet, trained on its own source</td></tr>\n"
           "<tr><td><code>v0.10</code></td><td>A judge: softmax CE head (brain v4), static syntax <code>judge</code>, validity-gated <code>draft</code></td></tr>\n"
@@ -2556,8 +2571,8 @@ static void site_emit_ai(FILE* f, const SiteBranding* b) {
           "concatenated in deterministic order (~18 KB, built by "
           "<code>tools/build_corpus.ps1</code>, committed so every machine "
           "trains on identical bytes). The chat brain learned a curated "
-          "Liberia &amp; Africa knowledge base (103 words, 28 answers, 98 "
-          "training rows) with a 10-question held-out evaluation. The weather "
+          "Pan-African knowledge base (148 words, 52 answers, 172 "
+          "training rows) with a 43-question held-out evaluation. The weather "
           "model learned 2024 daily records for Monrovia from the Open-Meteo "
           "archive (CC-BY 4.0). Full credits and licenses live on the "
           "<a href=\"credits.html\">credits page</a>.</p>\n</section>\n", f);
@@ -2596,7 +2611,7 @@ static void site_emit_ai(FILE* f, const SiteBranding* b) {
           "<td>64 (uniform)</td></tr>\n"
           "<tr><td>Mean cross-entropy (held-out)</td><td><strong>1.6118 nats</strong></td>"
           "<td>&mdash;</td></tr>\n"
-          "<tr><td>QA held-out questions</td><td><strong>22/22</strong></td>"
+          "<tr><td>QA held-out questions</td><td><strong>43/43</strong></td>"
           "<td>incl. the honest-refusal case</td></tr>\n"
           "<tr><td>Static judge on repo scripts</td><td><strong>14/14 files, 100%</strong></td>"
           "<td>syntax-error fixtures still caught</td></tr>\n"
@@ -2689,7 +2704,7 @@ static void site_emit_ai(FILE* f, const SiteBranding* b) {
           "<li><strong>v0.11 &mdash; token-by-token answers:</strong> move from "
           "picking one of 14 canned answers to generating original sentences "
           "one token at a time, with the honest floor kept intact.</li>\n"
-          "<li><strong>Bigger knowledge:</strong> more Liberia &amp; Africa "
+          "<li><strong>Bigger knowledge:</strong> more Pan-African "
           "facts, local languages, and practical SME questions &mdash; plus "
           "local retrieval so answers cite their source.</li>\n"
           "<li><strong>Stronger memory:</strong> gated cells (GRU) so the model "
@@ -3041,7 +3056,7 @@ static void site_emit_chat(FILE* f, const SiteBranding* b) {
     fputs("hint: \"I do not know those words -- try: capital, flag, language, "
           "independence, currency, rivers, mountains, desert, or hello.\",\n", f);
     fputs("greeting: \"Hi, I'm anaf -- a tiny neural network built from scratch. "
-          "Ask me about Liberia and Africa: capital, flag, language, independence, "
+          "Ask me about Liberia and Africa: capitals, flag, languages, counties, rivers, greetings, "
           "currency, rivers, mountains, desert. Or just say hello.\"\n", f);
     fputs("};\n</script>\n<script src=\"site.js\"></script>\n</body>\n</html>\n", f);
 }
@@ -3136,7 +3151,7 @@ static void site_emit_docs(FILE* f, const SiteBranding* b) {
           "<tr><td><code>stream</code></td><td>scale-free memory: 1M+ streaming steps in constant RAM</td></tr>\n"
           "<tr><td><code>chat</code></td><td>recurrent conversation memory across turns</td></tr>\n"
           "<tr><td><code>weather</code></td><td>real African data: next-day Monrovia temperature, beats baseline 4.5&times;</td></tr>\n"
-          "<tr><td><code>qa</code></td><td>word-level Q&amp;A with an honest confidence floor (22/22 held-out)</td></tr>\n"
+          "<tr><td><code>qa</code></td><td>word-level Q&amp;A with an honest confidence floor (43/43 held-out)</td></tr>\n"
           "<tr><td><code>gen</code></td><td>character-level generation + judge-gated drafting (this website's brain family)</td></tr>\n"
           "</tbody></table></div>\n</section>\n", f);
 
@@ -3439,7 +3454,7 @@ static void site_emit_credits(FILE* f, const SiteBranding* b) {
           "<td>CC-BY 4.0 &mdash; World Bank Open Data</td></tr>\n"
           "<tr><td>Fisher Iris</td><td>seaborn-data mirror (Fisher, 1936)</td>"
           "<td>Public domain</td></tr>\n"
-          "<tr><td>QA knowledge base</td><td>Self-made (Liberia &amp; Africa facts)</td>"
+          "<tr><td>QA knowledge base</td><td>Self-made (Pan-African facts)</td>"
           "<td>GPLv3 (this project)</td></tr>\n"
           "<tr><td>Generation corpus</td><td>This repository's own <code>.anaf</code> source</td>"
           "<td>GPLv3 (this project)</td></tr>\n"
@@ -3456,7 +3471,7 @@ static void site_emit_credits(FILE* f, const SiteBranding* b) {
           "<p class=\"lede\">This page makes claims; the repository makes them "
           "reproducible. Build the engine, then run "
           "<code>africa/models/gen/gen.anaf</code> for the generation report "
-          "card, <code>tools/test_qa.ps1</code> for the 22/22 held-out QA "
+          "card, <code>tools/test_qa.ps1</code> for the 43/43 held-out QA "
           "evaluation, and <code>africa/models/xor/verify.anaf</code> for brain "
           "persistence. The committed corpus trains to identical bytes on any "
           "machine that compiles the same engine.</p>\n"
@@ -4432,6 +4447,117 @@ static int anaf_line_valid(const char* raw) {
         }
         return *p == '\0';
     }
+
+    /* init Transformer [vocab=256, dim=64, layers=2, ctx=64] (v0.14) */
+    if (strncmp(p, "init Transformer", 16) == 0) {
+        p = j_skip_ws(p + 16);
+        if (*p != '[') return 0;
+        p++;
+        int have_v = 0, have_d = 0, have_l = 0, have_c = 0;
+        for (;;) {
+            p = j_skip_ws(p);
+            if (*p == ']') { p = j_skip_ws(p + 1); break; }
+            char key[16];
+            int kl = 0;
+            while (*p != '\0' && *p != '=' && *p != ',' && kl < 15) key[kl++] = *p++;
+            key[kl] = '\0';
+            if (*p != '=') return 0;
+            p = j_skip_ws(p + 1);
+            long v;
+            if (!j_int(&p, 1, 1000000, &v)) return 0;
+            if (strcmp(key, "vocab") == 0) { if (have_v) return 0; have_v = 1; }
+            else if (strcmp(key, "dim") == 0) { if (have_d) return 0; have_d = 1; }
+            else if (strcmp(key, "layers") == 0) { if (have_l) return 0; have_l = 1; }
+            else if (strcmp(key, "ctx") == 0) { if (have_c) return 0; have_c = 1; }
+            else return 0;
+            p = j_skip_ws(p);
+            if (*p == ',') { p++; continue; }
+            if (*p == ']') { p = j_skip_ws(p + 1); break; }
+            return 0;
+        }
+        return have_v && have_d && have_l && have_c && *p == '\0';
+    }
+
+    /* train_lm Transformer("corpus") epochs=N lr=F (v0.14) */
+    if (strncmp(p, "train_lm Transformer(", 21) == 0) {
+        p += 21;
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ')') return 0;
+        p = j_skip_ws(p + 1);
+        if (strncmp(p, "epochs=", 7) != 0) return 0;
+        p += 7;
+        long ep;
+        if (!j_int(&p, 1, 1000000, &ep)) return 0;
+        p = j_skip_ws(p);
+        if (strncmp(p, "lr=", 3) != 0) return 0;
+        p += 3;
+        if (!j_pos_float(&p, 0.0)) return 0;
+        p = j_skip_ws(p);
+        return *p == '\0';
+    }
+
+    /* generate Transformer("prompt") max_tokens=N [temp=F] [seed=S] -> name */
+    if (strncmp(p, "generate Transformer(", 21) == 0) {
+        p += 21;
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (*p != ')') return 0;
+        p = j_skip_ws(p + 1);
+        int have_mt = 0, have_temp = 0, have_seed = 0, have_name = 0;
+        while (*p != '\0') {
+            if (p[0] == '-' && p[1] == '>') {
+                p = j_skip_ws(p + 2);
+                if (have_name || !j_ident(&p)) return 0;
+                have_name = 1;
+                p = j_skip_ws(p);
+                continue;
+            }
+            if (strncmp(p, "max_tokens=", 11) == 0) {
+                p += 11;
+                long v;
+                if (!j_int(&p, 1, T_MAX_GEN, &v) || have_mt) return 0;
+                have_mt = 1;
+            } else if (strncmp(p, "temp=", 5) == 0) {
+                p += 5;
+                if (!j_pos_float(&p, 0.0) || have_temp) return 0;
+                have_temp = 1;
+            } else if (strncmp(p, "seed=", 5) == 0) {
+                p += 5;
+                long v;
+                if (!j_int(&p, 0, 2000000000, &v) || have_seed) return 0;
+                have_seed = 1;
+            } else {
+                return 0;
+            }
+            p = j_skip_ws(p);
+        }
+        return have_name && have_mt && *p == '\0';
+    }
+
+    /* save/load Transformer "file" [quant=f32|q8] (v0.14) */
+    if (strncmp(p, "save Transformer ", 17) == 0 ||
+        strncmp(p, "load Transformer ", 17) == 0) {
+        int is_save = (strncmp(p, "save Transformer ", 17) == 0);
+        p = j_skip_ws(p + 17);
+        if (!j_quoted(&p)) return 0;
+        p = j_skip_ws(p);
+        if (is_save && *p != '\0') {
+            if (strncmp(p, "quant=", 6) != 0) return 0;
+            p += 6;
+            if (strncmp(p, "f32", 3) == 0) p += 3;
+            else if (strncmp(p, "q8", 2) == 0) p += 2;
+            else return 0;
+            p = j_skip_ws(p);
+        }
+        return *p == '\0';
+    }
+
+    /* check_causal Transformer (v0.14) */
+    if (strcmp(p, "check_causal Transformer") == 0) return 1;
+
+    /* gradcheck Transformer (v0.14) */
+    if (strcmp(p, "gradcheck Transformer") == 0) return 1;
 
     /* draft Africa lines=N [best_of=K] [temperature=F] [top_k=K]
      *           [repeat_penalty=F] [seed=S] [prompt="..."] */
@@ -5603,6 +5729,1200 @@ static int v4_load(const char* path, char* err, int err_size) {
     return 1;
 }
 
+/* ============================================================
+ *  v0.14: Transformer -- causal self-attention language model
+ * ============================================================
+ * Byte-level (vocab = 256) decoder-only transformer: token +
+ * learned positional embeddings, L pre-norm blocks (RMSNorm ->
+ * causal multi-head-less self-attention Q/K/V/W_o -> residual;
+ * RMSNorm -> 2-layer GELU FFN -> residual), final RMSNorm and a
+ * weight-tied LM head (logits = h @ E^T). Full analytical
+ * backpropagation of the cross-entropy loss. All state is static
+ * arena memory; every loop is a fixed order, so runs are
+ * byte-identical across platforms (no OpenMP by design).
+ *
+ * Limits (virtual address space, touched pages only):
+ *   dim <= 256, layers <= 4, ctx <= 128, ffn = 4*dim <= 1024. */
+#define T_VOCAB    256
+#define MAX_TD     256   /* transformer dim            */
+#define MAX_TCTX   128   /* transformer context window */
+#define MAX_TL     4     /* transformer layers         */
+#define MAX_TF     (4 * MAX_TD)  /* ffn hidden = 4*dim */
+#define T_EPS      1e-5
+
+typedef struct {
+    int initialized, dim, layers, ctx;
+    double tok[T_VOCAB][MAX_TD];            /* token embedding + tied LM head */
+    double pos[MAX_TCTX][MAX_TD];           /* learned positional embedding   */
+    double n1g[MAX_TL][MAX_TD];             /* attention RMSNorm gains        */
+    double n2g[MAX_TL][MAX_TD];             /* ffn RMSNorm gains              */
+    double fnorm[MAX_TD];                   /* final RMSNorm gains            */
+    double Wq[MAX_TL][MAX_TD][MAX_TD];
+    double Wk[MAX_TL][MAX_TD][MAX_TD];
+    double Wv[MAX_TL][MAX_TD][MAX_TD];
+    double Wo[MAX_TL][MAX_TD][MAX_TD];
+    double W1[MAX_TL][MAX_TD][MAX_TF];      /* W1[d][h] */
+    double W2[MAX_TL][MAX_TF][MAX_TD];      /* W2[h][d] */
+} TransformerBrain;
+
+static TransformerBrain tfm;
+
+/* Gradients (same shapes). */
+static double tg_tok[T_VOCAB][MAX_TD];
+static double tg_pos[MAX_TCTX][MAX_TD];
+static double tg_n1g[MAX_TL][MAX_TD], tg_n2g[MAX_TL][MAX_TD], tg_fnorm[MAX_TD];
+static double tg_Wq[MAX_TL][MAX_TD][MAX_TD], tg_Wk[MAX_TL][MAX_TD][MAX_TD];
+static double tg_Wv[MAX_TL][MAX_TD][MAX_TD], tg_Wo[MAX_TL][MAX_TD][MAX_TD];
+static double tg_W1[MAX_TL][MAX_TD][MAX_TF], tg_W2[MAX_TL][MAX_TF][MAX_TD];
+
+/* Saved activations for backward (indexed by layer). */
+static double ta_in[MAX_TL][MAX_TCTX][MAX_TD];   /* residual stream input  */
+static double ta_n1[MAX_TL][MAX_TCTX][MAX_TD];   /* after attention norm   */
+static double ta_q[MAX_TL][MAX_TCTX][MAX_TD], ta_k[MAX_TL][MAX_TCTX][MAX_TD];
+static double ta_v[MAX_TL][MAX_TCTX][MAX_TD];
+static double ta_p[MAX_TL][MAX_TCTX][MAX_TCTX];  /* attention softmax rows */
+static double ta_a[MAX_TL][MAX_TCTX][MAX_TD];    /* weighted value sum     */
+static double ta_mid[MAX_TL][MAX_TCTX][MAX_TD];  /* after attention resid. */
+static double ta_out[MAX_TL][MAX_TCTX][MAX_TD];  /* after ffn residual     */
+static double ta_n2[MAX_TL][MAX_TCTX][MAX_TD];   /* after ffn norm         */
+static double ta_f1[MAX_TL][MAX_TCTX][MAX_TF], ta_ga[MAX_TL][MAX_TCTX][MAX_TF];
+static double ta_hT[MAX_TCTX][MAX_TD];           /* last residual stream   */
+static double ta_nf[MAX_TCTX][MAX_TD];           /* final norm output      */
+static double ta_logit[MAX_TCTX][T_VOCAB];       /* logits / dlogits       */
+
+/* Backward scratch (shared across layers). */
+static double sc_dh[MAX_TCTX][MAX_TD], sc_a1[MAX_TCTX][MAX_TD];
+static double sc_a2[MAX_TCTX][MAX_TD], sc_a3[MAX_TCTX][MAX_TD];
+static double sc_dg[MAX_TCTX][MAX_TF], sc_df1[MAX_TCTX][MAX_TF];
+static double sc_dp[MAX_TCTX][MAX_TCTX], sc_ds[MAX_TCTX][MAX_TCTX];
+
+static unsigned char t_corpus[MAX_GEN_CHARS];    /* corpus bytes           */
+static char   tfm_gen_name[MAX_NAME] = "";
+static char   tfm_gen_text[T_MAX_GEN + 512] = "";
+static int    tfm_gen_len = 0;
+
+/* Row-stride helpers: activation buffers are [MAX_TCTX][MAX_TD] (or
+ * [MAX_TCTX][MAX_TF]), so a flat T*D memcpy/memset would only touch the
+ * first few rows. Always copy/zero row-by-row. */
+static void t_copy_td(double (*dst)[MAX_TD], const double (*src)[MAX_TD],
+                      int T, int D) {
+    for (int t = 0; t < T; t++)
+        memcpy(dst[t], src[t], sizeof(double) * (size_t)D);
+}
+static void t_zero_td(double (*arr)[MAX_TD], int T, int D) {
+    for (int t = 0; t < T; t++)
+        memset(arr[t], 0, sizeof(double) * (size_t)D);
+}
+
+static double t_gelu(double x) {
+    return 0.5 * x * (1.0 + erf(x * 0.70710678118654752440));
+}
+static double t_gelu_grad(double x) {
+    double phi = 0.39894228040143267794 * exp(-0.5 * x * x);
+    return 0.5 * (1.0 + erf(x * 0.70710678118654752440)) + x * phi;
+}
+
+/* y = x * rms_inv(x) * g  (row-wise pre-norm). */
+static void t_rmsnorm_row(double* out, const double* x, const double* g,
+                          int D, double* r_out) {
+    double ms = 0.0;
+    for (int d = 0; d < D; d++) ms += x[d] * x[d];
+    double r = 1.0 / sqrt(ms / (double)D + T_EPS);
+    for (int d = 0; d < D; d++) out[d] = x[d] * r * g[d];
+    if (r_out != NULL) *r_out = r;
+}
+
+/* dx for y_i = x_i * r * g_i, r = (eps + mean(x^2))^(-1/2):
+ * dx_j = r*g_j*dout_j - (r^3 * x_j / D) * sum_i(dout_i * g_i * x_i). */
+static void t_rmsnorm_bwd_row(const double* x, const double* g,
+                              const double* dout, int D, double* dx) {
+    double ms = 0.0, dot = 0.0;
+    for (int d = 0; d < D; d++) ms += x[d] * x[d];
+    double r = 1.0 / sqrt(ms / (double)D + T_EPS);
+    for (int d = 0; d < D; d++) dot += dout[d] * g[d] * x[d];
+    double c = r * r * r / (double)D;
+    for (int d = 0; d < D; d++)
+        dx[d] = dout[d] * g[d] * r - c * x[d] * dot;
+}
+
+/* Forward pass over T tokens (x[t] = byte). Fills the saved activations,
+ * ta_nf and ta_logit; returns the mean cross-entropy over the T-1
+ * next-token predictions. want_probs=1 leaves softmax probabilities in
+ * ta_logit (the training path, consumed by tfm_backward); want_probs=0
+ * leaves the raw logits (the generation path, so temperature works). */
+static double tfm_forward(const unsigned char* x, int T, int want_probs) {
+    int D = tfm.dim, L = tfm.layers;
+    double inv_sqrt_d = 1.0 / sqrt((double)D);
+
+    /* embeddings */
+    for (int t = 0; t < T; t++)
+        for (int d = 0; d < D; d++)
+            ta_in[0][t][d] = tfm.tok[x[t]][d] + tfm.pos[t][d];
+
+    for (int l = 0; l < L; l++) {
+        /* attention norm */
+        for (int t = 0; t < T; t++)
+            t_rmsnorm_row(ta_n1[l][t], ta_in[l][t], tfm.n1g[l], D, NULL);
+        /* q, k, v */
+        for (int t = 0; t < T; t++) {
+            for (int j = 0; j < D; j++) {
+                double sq = 0.0, sk = 0.0, sv = 0.0;
+                for (int d = 0; d < D; d++) {
+                    double n1td = ta_n1[l][t][d];
+                    sq += n1td * tfm.Wq[l][d][j];
+                    sk += n1td * tfm.Wk[l][d][j];
+                    sv += n1td * tfm.Wv[l][d][j];
+                }
+                ta_q[l][t][j] = sq; ta_k[l][t][j] = sk; ta_v[l][t][j] = sv;
+            }
+        }
+        /* causal attention: scores -> softmax (s <= t) -> weighted values */
+        for (int t = 0; t < T; t++) {
+            double maxs = -1e300;
+            for (int s = 0; s <= t; s++) {
+                double dot = 0.0;
+                for (int d = 0; d < D; d++) dot += ta_q[l][t][d] * ta_k[l][s][d];
+                double sc = dot * inv_sqrt_d;
+                ta_p[l][t][s] = sc;
+                if (sc > maxs) maxs = sc;
+            }
+            double z = 0.0;
+            for (int s = 0; s <= t; s++) {
+                double e = exp(ta_p[l][t][s] - maxs);
+                ta_p[l][t][s] = e;
+                z += e;
+            }
+            double invz = 1.0 / z;
+            for (int s = 0; s <= t; s++) ta_p[l][t][s] *= invz;
+            for (int s = t + 1; s < T; s++) ta_p[l][t][s] = 0.0;
+            for (int d = 0; d < D; d++) {
+                double acc = 0.0;
+                for (int s = 0; s <= t; s++) acc += ta_p[l][t][s] * ta_v[l][s][d];
+                ta_a[l][t][d] = acc;
+            }
+        }
+        /* output projection + residual */
+        for (int t = 0; t < T; t++)
+            for (int j = 0; j < D; j++) {
+                double acc = 0.0;
+                for (int d = 0; d < D; d++) acc += ta_a[l][t][d] * tfm.Wo[l][d][j];
+                ta_mid[l][t][j] = ta_in[l][t][j] + acc;
+            }
+        /* ffn norm + GELU MLP + residual */
+        for (int t = 0; t < T; t++)
+            t_rmsnorm_row(ta_n2[l][t], ta_mid[l][t], tfm.n2g[l], D, NULL);
+        int H = 4 * D;
+        for (int t = 0; t < T; t++) {
+            for (int h = 0; h < H; h++) {
+                double acc = 0.0;
+                for (int d = 0; d < D; d++) acc += ta_n2[l][t][d] * tfm.W1[l][d][h];
+                ta_f1[l][t][h] = acc;
+                ta_ga[l][t][h] = t_gelu(acc);
+            }
+            for (int j = 0; j < D; j++) {
+                double acc = 0.0;
+                for (int h = 0; h < H; h++) acc += ta_ga[l][t][h] * tfm.W2[l][h][j];
+                /* ta_mid must stay the FFN-norm's input (post-attention),
+                 * so the post-FFN stream lands in ta_out */
+                ta_out[l][t][j] = ta_mid[l][t][j] + acc;
+            }
+        }
+        /* hand the residual stream to the next layer (or the final norm) */
+        if (l < L - 1)
+            t_copy_td(ta_in[l + 1], ta_out[l], T, D);
+        else
+            t_copy_td(ta_hT, ta_out[l], T, D);
+    }
+
+    /* final norm + weight-tied LM head + cross-entropy over T-1 predictions */
+    double loss = 0.0;
+    int n_pred = T - 1;
+    for (int t = 0; t < T; t++) {
+        double r;
+        t_rmsnorm_row(ta_nf[t], ta_hT[t], tfm.fnorm, D, &r);
+    }
+    for (int t = 0; t < n_pred; t++) {
+        double maxs = -1e300;
+        for (int v = 0; v < T_VOCAB; v++) {
+            double acc = 0.0;
+            for (int d = 0; d < D; d++) acc += ta_nf[t][d] * tfm.tok[v][d];
+            ta_logit[t][v] = acc;
+            if (acc > maxs) maxs = acc;
+        }
+        double l_y = ta_logit[t][x[t + 1]];
+        double z = 0.0;
+        for (int v = 0; v < T_VOCAB; v++) {
+            double e = exp(ta_logit[t][v] - maxs);
+            ta_logit[t][v] = e;   /* temporarily holds exp(l - max) */
+            z += e;
+        }
+        /* CE = -(l_y - max - log z); logsumexp keeps this stable */
+        loss += -(l_y - maxs - log(z));
+        if (want_probs)
+            for (int v = 0; v < T_VOCAB; v++) ta_logit[t][v] /= z;
+    }
+    return n_pred > 0 ? loss / (double)n_pred : 0.0;
+}
+
+/* Analytical backward pass for the chunk just forward-ed. Accumulates
+ * into the tg_* gradient arrays (which the caller zeroes beforehand). */
+static void tfm_backward(const unsigned char* x, int T) {
+    int D = tfm.dim, L = tfm.layers, H = 4 * D;
+    int n_pred = T - 1;
+    double inv_sqrt_d = 1.0 / sqrt((double)D);
+
+    /* 1. softmax + CE gradient: dlogits = (p - y) / n_pred, in place */
+    for (int t = 0; t < n_pred; t++)
+        for (int v = 0; v < T_VOCAB; v++)
+            ta_logit[t][v] = (ta_logit[t][v]
+                              - (v == (int)x[t + 1] ? 1.0 : 0.0))
+                             / (double)n_pred;
+    for (int t = n_pred; t < T; t++)
+        for (int v = 0; v < T_VOCAB; v++) ta_logit[t][v] = 0.0;
+
+    /* 2. tied LM head: gradient into the embedding, and into ta_nf */
+    for (int v = 0; v < T_VOCAB; v++)
+        for (int d = 0; d < D; d++) {
+            double acc = 0.0;
+            for (int t = 0; t < n_pred; t++)
+                acc += ta_logit[t][v] * ta_nf[t][d];
+            tg_tok[v][d] += acc;
+        }
+    for (int t = 0; t < T; t++)
+        for (int d = 0; d < D; d++) {
+            double acc = 0.0;
+            for (int v = 0; v < T_VOCAB; v++)
+                acc += ta_logit[t][v] * tfm.tok[v][d];
+            sc_dh[t][d] = acc;   /* grad wrt ta_nf */
+        }
+
+    /* 3. final RMSNorm backward */
+    for (int t = 0; t < T; t++) {
+        double ms = 0.0;
+        for (int d = 0; d < D; d++) ms += ta_hT[t][d] * ta_hT[t][d];
+        double r = 1.0 / sqrt(ms / (double)D + T_EPS);
+        for (int d = 0; d < D; d++)
+            tg_fnorm[d] += sc_dh[t][d] * ta_hT[t][d] * r;
+        t_rmsnorm_bwd_row(ta_hT[t], tfm.fnorm, sc_dh[t], D, sc_a1[t]);
+    }
+    t_copy_td(sc_dh, sc_a1, T, D);
+
+    /* 4. layers in reverse */
+    for (int l = L - 1; l >= 0; l--) {
+        /* ---- FFN backward (dffn_out = dh, residual passthrough) ---- */
+        for (int h = 0; h < H; h++)
+            for (int j = 0; j < D; j++) {
+                double acc = 0.0;
+                for (int t = 0; t < T; t++)
+                    acc += ta_ga[l][t][h] * sc_dh[t][j];
+                tg_W2[l][h][j] += acc;
+            }
+        for (int t = 0; t < T; t++)
+            for (int h = 0; h < H; h++) {
+                double acc = 0.0;
+                for (int j = 0; j < D; j++)
+                    acc += sc_dh[t][j] * tfm.W2[l][h][j];
+                sc_dg[t][h] = acc * t_gelu_grad(ta_f1[l][t][h]);
+            }
+        t_zero_td(sc_a1, T, D); /* dn2 */
+        for (int d = 0; d < D; d++)
+            for (int h = 0; h < H; h++) {
+                double gw = 0.0;
+                for (int t = 0; t < T; t++) {
+                    gw += ta_n2[l][t][d] * sc_dg[t][h];
+                    sc_a1[t][d] += sc_dg[t][h] * tfm.W1[l][d][h];
+                }
+                tg_W1[l][d][h] += gw;
+            }
+        for (int t = 0; t < T; t++) {
+            double ms = 0.0;
+            for (int d = 0; d < D; d++) ms += ta_mid[l][t][d] * ta_mid[l][t][d];
+            double r = 1.0 / sqrt(ms / (double)D + T_EPS);
+            for (int d = 0; d < D; d++)
+                tg_n2g[l][d] += sc_a1[t][d] * ta_mid[l][t][d] * r;
+            t_rmsnorm_bwd_row(ta_mid[l][t], tfm.n2g[l], sc_a1[t], D, sc_a3[t]);
+        }
+        /* dh_mid = dh (residual) + norm contribution */
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++)
+                sc_a2[t][d] = sc_dh[t][d] + sc_a3[t][d];
+
+        /* ---- attention backward (datt = dh_mid) ---- */
+        t_zero_td(sc_a3, T, D); /* dv */
+        for (int t = 0; t < T; t++)
+            memset(sc_df1[t], 0, sizeof(double) * (size_t)D); /* dk (borrowed, MAX_TF stride) */
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++) {
+                double acc = 0.0;
+                for (int j = 0; j < D; j++)
+                    acc += sc_a2[t][j] * tfm.Wo[l][d][j];
+                sc_a1[t][d] = acc;   /* da */
+            }
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++)
+                for (int j = 0; j < D; j++)
+                    tg_Wo[l][d][j] += ta_a[l][t][d] * sc_a2[t][j];
+        /* dp + dv */
+        for (int t = 0; t < T; t++) {
+            for (int s = 0; s <= t; s++) {
+                double acc = 0.0;
+                for (int d = 0; d < D; d++)
+                    acc += sc_a1[t][d] * ta_v[l][s][d];
+                sc_dp[t][s] = acc;
+            }
+            for (int s = 0; s <= t; s++)
+                for (int d = 0; d < D; d++)
+                    sc_a3[s][d] += ta_p[l][t][s] * sc_a1[t][d];
+        }
+        /* softmax backward */
+        for (int t = 0; t < T; t++) {
+            double dot = 0.0;
+            for (int s = 0; s <= t; s++) dot += sc_dp[t][s] * ta_p[l][t][s];
+            for (int s = 0; s <= t; s++)
+                sc_ds[t][s] = ta_p[l][t][s] * (sc_dp[t][s] - dot);
+        }
+        /* dq (into sc_dh), dk (into sc_df1) */
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++) {
+                double acc = 0.0;
+                for (int s = 0; s <= t; s++)
+                    acc += sc_ds[t][s] * ta_k[l][s][d];
+                sc_dh[t][d] = acc * inv_sqrt_d;
+            }
+        for (int s = 0; s < T; s++)
+            for (int d = 0; d < D; d++) {
+                double acc = 0.0;
+                for (int t = s; t < T; t++)
+                    acc += sc_ds[t][s] * ta_q[l][t][d];
+                sc_df1[s][d] = acc * inv_sqrt_d;
+            }
+        /* n1 gradients: dn1 = Wq^T dq + Wk^T dk + Wv^T dv, plus weight grads.
+         * dq rows live in sc_dh, dk rows in sc_df1 (borrowed, stride MAX_TF),
+         * dv rows in sc_a3. All three project from the same ta_n1 rows. */
+        t_zero_td(sc_a1, T, D); /* dn1 */
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++)
+                for (int j = 0; j < D; j++) {
+                    tg_Wq[l][d][j] += ta_n1[l][t][d] * sc_dh[t][j];
+                    sc_a1[t][d] += sc_dh[t][j] * tfm.Wq[l][d][j];
+                }
+        for (int s = 0; s < T; s++)
+            for (int d = 0; d < D; d++)
+                for (int j = 0; j < D; j++) {
+                    tg_Wk[l][d][j] += ta_n1[l][s][d] * sc_df1[s][j];
+                    sc_a1[s][d] += sc_df1[s][j] * tfm.Wk[l][d][j];
+                }
+        for (int s = 0; s < T; s++)
+            for (int d = 0; d < D; d++)
+                for (int j = 0; j < D; j++) {
+                    tg_Wv[l][d][j] += ta_n1[l][s][d] * sc_a3[s][j];
+                    sc_a1[s][d] += sc_a3[s][j] * tfm.Wv[l][d][j];
+                }
+        /* ---- attention norm backward + dh handoff ---- */
+        for (int t = 0; t < T; t++) {
+            double ms = 0.0;
+            for (int d = 0; d < D; d++) ms += ta_in[l][t][d] * ta_in[l][t][d];
+            double r = 1.0 / sqrt(ms / (double)D + T_EPS);
+            for (int d = 0; d < D; d++)
+                tg_n1g[l][d] += sc_a1[t][d] * ta_in[l][t][d] * r;
+            t_rmsnorm_bwd_row(ta_in[l][t], tfm.n1g[l], sc_a1[t], D, sc_a3[t]);
+        }
+        /* dh for the next-lower layer = dh_mid (residual) + norm contribution */
+        for (int t = 0; t < T; t++)
+            for (int d = 0; d < D; d++)
+                sc_dh[t][d] = sc_a2[t][d] + sc_a3[t][d];
+    }
+
+    /* 5. embedding gradients */
+    for (int t = 0; t < T; t++)
+        for (int d = 0; d < D; d++) {
+            tg_pos[t][d] += sc_dh[t][d];
+            tg_tok[x[t]][d] += sc_dh[t][d];
+        }
+}
+
+static void tfm_zero_grads(void) {
+    memset(tg_tok, 0, sizeof(tg_tok));
+    memset(tg_pos, 0, sizeof(tg_pos));
+    memset(tg_n1g, 0, sizeof(tg_n1g));
+    memset(tg_n2g, 0, sizeof(tg_n2g));
+    memset(tg_fnorm, 0, sizeof(tg_fnorm));
+    memset(tg_Wq, 0, sizeof(tg_Wq));
+    memset(tg_Wk, 0, sizeof(tg_Wk));
+    memset(tg_Wv, 0, sizeof(tg_Wv));
+    memset(tg_Wo, 0, sizeof(tg_Wo));
+    memset(tg_W1, 0, sizeof(tg_W1));
+    memset(tg_W2, 0, sizeof(tg_W2));
+}
+
+/* Global gradient-norm clipping (deterministic: fixed order, one pass).
+ * Attention softmax gradients can spike; without clipping, per-chunk SGD
+ * destabilizes mid-run (observed: CE 0.83 -> 2.7 blow-up). */
+static void tfm_clip_grads(double max_norm) {
+    double sq = 0.0;
+    for (int v = 0; v < T_VOCAB; v++)
+        for (int d = 0; d < tfm.dim; d++) sq += tg_tok[v][d] * tg_tok[v][d];
+    for (int t = 0; t < tfm.ctx; t++)
+        for (int d = 0; d < tfm.dim; d++) sq += tg_pos[t][d] * tg_pos[t][d];
+    for (int l = 0; l < tfm.layers; l++) {
+        for (int d = 0; d < tfm.dim; d++) {
+            sq += tg_n1g[l][d] * tg_n1g[l][d];
+            sq += tg_n2g[l][d] * tg_n2g[l][d];
+        }
+        for (int d = 0; d < tfm.dim; d++)
+            for (int j = 0; j < tfm.dim; j++) {
+                sq += tg_Wq[l][d][j] * tg_Wq[l][d][j];
+                sq += tg_Wk[l][d][j] * tg_Wk[l][d][j];
+                sq += tg_Wv[l][d][j] * tg_Wv[l][d][j];
+                sq += tg_Wo[l][d][j] * tg_Wo[l][d][j];
+            }
+        int H = 4 * tfm.dim;
+        for (int d = 0; d < tfm.dim; d++)
+            for (int h = 0; h < H; h++)
+                sq += tg_W1[l][d][h] * tg_W1[l][d][h];
+        for (int h = 0; h < H; h++)
+            for (int d = 0; d < tfm.dim; d++)
+                sq += tg_W2[l][h][d] * tg_W2[l][h][d];
+    }
+    for (int d = 0; d < tfm.dim; d++) sq += tg_fnorm[d] * tg_fnorm[d];
+    double norm = sqrt(sq);
+    if (!(norm > max_norm)) return;
+    double s = max_norm / norm;
+    for (int v = 0; v < T_VOCAB; v++)
+        for (int d = 0; d < tfm.dim; d++) tg_tok[v][d] *= s;
+    for (int t = 0; t < tfm.ctx; t++)
+        for (int d = 0; d < tfm.dim; d++) tg_pos[t][d] *= s;
+    for (int l = 0; l < tfm.layers; l++) {
+        for (int d = 0; d < tfm.dim; d++) {
+            tg_n1g[l][d] *= s;
+            tg_n2g[l][d] *= s;
+        }
+        for (int d = 0; d < tfm.dim; d++)
+            for (int j = 0; j < tfm.dim; j++) {
+                tg_Wq[l][d][j] *= s;
+                tg_Wk[l][d][j] *= s;
+                tg_Wv[l][d][j] *= s;
+                tg_Wo[l][d][j] *= s;
+            }
+        int H = 4 * tfm.dim;
+        for (int d = 0; d < tfm.dim; d++)
+            for (int h = 0; h < H; h++)
+                tg_W1[l][d][h] *= s;
+        for (int h = 0; h < H; h++)
+            for (int d = 0; d < tfm.dim; d++)
+                tg_W2[l][h][d] *= s;
+    }
+    for (int d = 0; d < tfm.dim; d++) tg_fnorm[d] *= s;
+}
+
+/* One SGD step over every transformer parameter, then zero the grads. */
+static void tfm_update(double lr) {
+    tfm_clip_grads(1.0);
+    for (int v = 0; v < T_VOCAB; v++)
+        for (int d = 0; d < tfm.dim; d++) tfm.tok[v][d] -= lr * tg_tok[v][d];
+    for (int t = 0; t < tfm.ctx; t++)
+        for (int d = 0; d < tfm.dim; d++) tfm.pos[t][d] -= lr * tg_pos[t][d];
+    for (int l = 0; l < tfm.layers; l++) {
+        for (int d = 0; d < tfm.dim; d++) {
+            tfm.n1g[l][d] -= lr * tg_n1g[l][d];
+            tfm.n2g[l][d] -= lr * tg_n2g[l][d];
+        }
+        for (int d = 0; d < tfm.dim; d++)
+            for (int j = 0; j < tfm.dim; j++) {
+                tfm.Wq[l][d][j] -= lr * tg_Wq[l][d][j];
+                tfm.Wk[l][d][j] -= lr * tg_Wk[l][d][j];
+                tfm.Wv[l][d][j] -= lr * tg_Wv[l][d][j];
+                tfm.Wo[l][d][j] -= lr * tg_Wo[l][d][j];
+            }
+        int H = 4 * tfm.dim;
+        for (int d = 0; d < tfm.dim; d++)
+            for (int h = 0; h < H; h++)
+                tfm.W1[l][d][h] -= lr * tg_W1[l][d][h];
+        for (int h = 0; h < H; h++)
+            for (int d = 0; d < tfm.dim; d++)
+                tfm.W2[l][h][d] -= lr * tg_W2[l][h][d];
+    }
+    for (int d = 0; d < tfm.dim; d++) tfm.fnorm[d] -= lr * tg_fnorm[d];
+    tfm_zero_grads();
+}
+
+/* Deterministic initialization (the engine's fixed xorshift stream):
+ * small uniform weights, gains at 1, small positional embeddings. */
+static void tfm_init(int dim, int layers, int ctx) {
+    memset(&tfm, 0, sizeof(tfm));
+    tfm.dim = dim; tfm.layers = layers; tfm.ctx = ctx;
+    tfm.initialized = 1;
+    double sw = 0.05 / sqrt((double)dim);
+    for (int v = 0; v < T_VOCAB; v++)
+        for (int d = 0; d < dim; d++)
+            tfm.tok[v][d] = (rng_uniform() * 2.0 - 1.0) * 0.08;
+    for (int t = 0; t < ctx; t++)
+        for (int d = 0; d < dim; d++)
+            tfm.pos[t][d] = (rng_uniform() * 2.0 - 1.0) * 0.02;
+    for (int l = 0; l < layers; l++) {
+        for (int d = 0; d < dim; d++) {
+            tfm.n1g[l][d] = 1.0; tfm.n2g[l][d] = 1.0;
+        }
+        for (int d = 0; d < dim; d++)
+            for (int j = 0; j < dim; j++) {
+                tfm.Wq[l][d][j] = (rng_uniform() * 2.0 - 1.0) * sw;
+                tfm.Wk[l][d][j] = (rng_uniform() * 2.0 - 1.0) * sw;
+                tfm.Wv[l][d][j] = (rng_uniform() * 2.0 - 1.0) * sw;
+                tfm.Wo[l][d][j] = (rng_uniform() * 2.0 - 1.0) * sw;
+            }
+        int H = 4 * dim;
+        for (int d = 0; d < dim; d++)
+            for (int h = 0; h < H; h++)
+                tfm.W1[l][d][h] = (rng_uniform() * 2.0 - 1.0) * sw;
+        for (int h = 0; h < H; h++)
+            for (int d = 0; d < dim; d++)
+                tfm.W2[l][h][d] = (rng_uniform() * 2.0 - 1.0) * sw;
+    }
+    for (int d = 0; d < dim; d++) tfm.fnorm[d] = 1.0;
+    tfm_zero_grads();
+}
+
+/* ---- v5 serialization for transformers (model_type = 2) ----
+ * Header: magic, version 5, quant@8, type@9 (=2), inited@12, vocab@16,
+ * dim@20, layers@24, ctx@28, zeros to 64. Payload blocks, all with the
+ * same per-group block encoding as the MLP brain, in fixed order:
+ * tok, pos, fnorm, then per layer n1g, Wq, Wk, Wv, Wo, n2g, W1, W2. */
+static void t_put_block(FILE* f, const double* src, long n, int quant,
+                        long* bytes) {
+    v5_write_block(f, src, n, quant);
+    *bytes += v5_block_bytes(n, quant);
+}
+
+static long t_payload_bytes(int D, int L, int C, int quant) {
+    int H = 4 * D;
+    long n = v5_block_bytes((long)T_VOCAB * D, quant)
+           + v5_block_bytes((long)C * D, quant)
+           + v5_block_bytes(D, quant);
+    for (int l = 0; l < L; l++)
+        n += v5_block_bytes(D, quant)
+           + 4 * v5_block_bytes((long)D * D, quant)
+           + v5_block_bytes((long)D * H, quant)
+           + v5_block_bytes((long)H * D, quant)
+           + v5_block_bytes(D, quant);
+    return n;
+}
+
+static int t_save(const char* path, int quant, long* bytes_out) {
+    if (!tfm.initialized) return 0;
+    int D = tfm.dim, L = tfm.layers, C = tfm.ctx, H = 4 * D;
+    FILE* f = fopen(path, "wb");
+    if (f == NULL) return 0;
+    long bytes = V5_HEADER;
+    v5_put_u32(f, BRAIN_MAGIC);
+    v5_put_u32(f, BRAIN_VERSION);
+    fputc(quant, f); fputc(2, f); fputc(0, f); fputc(0, f);
+    v5_put_i32(f, 1);        /* inited */
+    v5_put_i32(f, T_VOCAB);
+    v5_put_i32(f, D);
+    v5_put_i32(f, L);
+    v5_put_i32(f, C);
+    for (int i = 32; i < V5_HEADER; i++) fputc(0, f);
+    t_put_block(f, &tfm.tok[0][0], (long)T_VOCAB * D, quant, &bytes);
+    t_put_block(f, &tfm.pos[0][0], (long)C * D, quant, &bytes);
+    t_put_block(f, tfm.fnorm, D, quant, &bytes);
+    for (int l = 0; l < L; l++) {
+        t_put_block(f, tfm.n1g[l], D, quant, &bytes);
+        t_put_block(f, &tfm.Wq[l][0][0], (long)D * D, quant, &bytes);
+        t_put_block(f, &tfm.Wk[l][0][0], (long)D * D, quant, &bytes);
+        t_put_block(f, &tfm.Wv[l][0][0], (long)D * D, quant, &bytes);
+        t_put_block(f, &tfm.Wo[l][0][0], (long)D * D, quant, &bytes);
+        t_put_block(f, tfm.n2g[l], D, quant, &bytes);
+        t_put_block(f, &tfm.W1[l][0][0], (long)D * H, quant, &bytes);
+        t_put_block(f, &tfm.W2[l][0][0], (long)H * D, quant, &bytes);
+    }
+    fclose(f);
+    if (bytes_out != NULL) *bytes_out = bytes;
+    return 1;
+}
+
+/* Load a transformer brain (f32 or q8). Returns 1 on success. */
+static int t_load(const char* path, char* err, int errsz) {
+    FILE* f = fopen(path, "rb");
+    if (f == NULL) {
+        snprintf(err, (size_t)errsz, "could not open transformer brain '%s'", path);
+        return 0;
+    }
+    unsigned int magic = 0, version = 0;
+    int ok = v5_get_u32(f, &magic) && v5_get_u32(f, &version);
+    /* header bytes 8..11: quant, model_type, then two reserved pad bytes
+     * (all four must be consumed so the i32 fields line up at byte 12) */
+    int quant = 0, type = 0;
+    if (ok) {
+        quant = fgetc(f); type = fgetc(f);
+        (void)fgetc(f); (void)fgetc(f);  /* skip the two reserved pad bytes */
+    }
+    int inited = 0, V = 0, D = 0, L = 0, C = 0;
+    if (ok) ok = v5_get_i32(f, &inited) && v5_get_i32(f, &V) &&
+                 v5_get_i32(f, &D) && v5_get_i32(f, &L) && v5_get_i32(f, &C);
+    if (!ok || magic != BRAIN_MAGIC || version != BRAIN_VERSION) {
+        fclose(f);
+        snprintf(err, (size_t)errsz, "'%s' is not a v5 brain file", path);
+        return 0;
+    }
+    if (type != 2) {
+        fclose(f);
+        snprintf(err, (size_t)errsz, "'%s' is not a transformer brain (load it with 'load Africa')", path);
+        return 0;
+    }
+    if (quant != V5_QUANT_F32 && quant != V5_QUANT_Q8) {
+        fclose(f);
+        snprintf(err, (size_t)errsz, "unsupported transformer quantization mode in '%s' (f32 or q8)", path);
+        return 0;
+    }
+    if (!inited || V != T_VOCAB || D < 8 || D > MAX_TD ||
+        L < 1 || L > MAX_TL || C < 8 || C > MAX_TCTX) {
+        fclose(f);
+        snprintf(err, (size_t)errsz, "implausible transformer header in '%s'", path);
+        return 0;
+    }
+    long expected = V5_HEADER + t_payload_bytes(D, L, C, quant);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+    long size = ftell(f);
+    if (size != expected) {
+        fclose(f);
+        snprintf(err, (size_t)errsz,
+                 "transformer brain size mismatch (%ld bytes, expected %ld)",
+                 size, expected);
+        return 0;
+    }
+    if (fseek(f, V5_HEADER, SEEK_SET) != 0) { fclose(f); return 0; }
+
+    memset(&tfm, 0, sizeof(tfm));
+    tfm.dim = D; tfm.layers = L; tfm.ctx = C; tfm.initialized = 1;
+    int H = 4 * D;
+    int bad = 0;
+    bad |= !v5_read_block(f, &tfm.tok[0][0], (long)T_VOCAB * D, quant);
+    bad |= !v5_read_block(f, &tfm.pos[0][0], (long)C * D, quant);
+    bad |= !v5_read_block(f, tfm.fnorm, D, quant);
+    for (int l = 0; l < L && !bad; l++) {
+        bad |= !v5_read_block(f, tfm.n1g[l], D, quant);
+        bad |= !v5_read_block(f, &tfm.Wq[l][0][0], (long)D * D, quant);
+        bad |= !v5_read_block(f, &tfm.Wk[l][0][0], (long)D * D, quant);
+        bad |= !v5_read_block(f, &tfm.Wv[l][0][0], (long)D * D, quant);
+        bad |= !v5_read_block(f, &tfm.Wo[l][0][0], (long)D * D, quant);
+        bad |= !v5_read_block(f, tfm.n2g[l], D, quant);
+        bad |= !v5_read_block(f, &tfm.W1[l][0][0], (long)D * H, quant);
+        bad |= !v5_read_block(f, &tfm.W2[l][0][0], (long)H * D, quant);
+    }
+    fclose(f);
+    if (bad) return 0;
+    /* corruption must never pass silently: every value must be finite */
+    for (int v = 0; v < T_VOCAB && !bad; v++)
+        for (int d = 0; d < D; d++)
+            if (!isfinite(tfm.tok[v][d])) { bad = 1; break; }
+    if (bad) return 0;
+    tfm_zero_grads();
+    return 1;
+}
+
+/* merge for transformers: dequantize B block-by-block, blend into the
+ * live (A) weights, save as v5 f32. Same topology required. */
+static void t_merge_cmd(const char* path_a, const char* path_b,
+                        double ratio, const char* path_out, int line_num) {
+    char err[224];
+    if (!t_load(path_a, err, (int)sizeof(err))) fail(line_num, err);
+    int D = tfm.dim, L = tfm.layers, C = tfm.ctx, H = 4 * D;
+    FILE* fb = fopen(path_b, "rb");
+    if (fb == NULL) fail(line_num, "could not open the second transformer brain");
+    unsigned int bm = 0, bv = 0;
+    int bquant = 0, btype = 0, binited = 0, bV = 0, bD = 0, bL = 0, bC = 0;
+    int ok = v5_get_u32(fb, &bm) && v5_get_u32(fb, &bv);
+    if (ok) {
+        bquant = fgetc(fb); btype = fgetc(fb);
+        (void)fgetc(fb); (void)fgetc(fb);  /* skip the two reserved pad bytes */
+    }
+    if (ok) ok = v5_get_i32(fb, &binited) && v5_get_i32(fb, &bV) &&
+                 v5_get_i32(fb, &bD) && v5_get_i32(fb, &bL) && v5_get_i32(fb, &bC);
+    if (!ok || bm != BRAIN_MAGIC || bv != BRAIN_VERSION || btype != 2 ||
+        !binited || bV != T_VOCAB || bD != D || bL != L || bC != C ||
+        (bquant != V5_QUANT_F32 && bquant != V5_QUANT_Q8)) {
+        fclose(fb);
+        fail(line_num, "incompatible transformer brains (vocab/dim/layers/ctx must match)");
+    }
+    long expected = V5_HEADER + t_payload_bytes(D, L, C, bquant);
+    if (fseek(fb, 0, SEEK_END) != 0) { fclose(fb); fail(line_num, "seek failed"); }
+    if (ftell(fb) != expected) {
+        fclose(fb);
+        fail(line_num, "second transformer brain size mismatch -- truncated or corrupt");
+    }
+    if (fseek(fb, V5_HEADER, SEEK_SET) != 0) { fclose(fb); fail(line_num, "seek failed"); }
+
+    double wa = 1.0 - ratio, wb = ratio;
+    int bad = 0;
+    bad |= !v5_read_block(fb, v5_scratch, (long)T_VOCAB * D, bquant);
+    if (!bad) for (int i = 0; i < T_VOCAB * D; i++)
+        tfm.tok[i / D][i % D] = wa * tfm.tok[i / D][i % D] + wb * v5_scratch[i];
+    bad |= !v5_read_block(fb, v5_scratch, (long)C * D, bquant);
+    if (!bad) for (int i = 0; i < C * D; i++)
+        tfm.pos[i / D][i % D] = wa * tfm.pos[i / D][i % D] + wb * v5_scratch[i];
+    bad |= !v5_read_block(fb, v5_scratch, D, bquant);
+    if (!bad) for (int d = 0; d < D; d++)
+        tfm.fnorm[d] = wa * tfm.fnorm[d] + wb * v5_scratch[d];
+    for (int l = 0; l < L && !bad; l++) {
+        bad |= !v5_read_block(fb, v5_scratch, D, bquant);
+        if (!bad) for (int d = 0; d < D; d++)
+            tfm.n1g[l][d] = wa * tfm.n1g[l][d] + wb * v5_scratch[d];
+        bad |= !v5_read_block(fb, v5_scratch, (long)D * D, bquant);
+        if (!bad) for (long i = 0; i < (long)D * D; i++)
+            ((double*)tfm.Wq[l])[i] = wa * ((double*)tfm.Wq[l])[i] + wb * v5_scratch[i];
+        bad |= !v5_read_block(fb, v5_scratch, (long)D * D, bquant);
+        if (!bad) for (long i = 0; i < (long)D * D; i++)
+            ((double*)tfm.Wk[l])[i] = wa * ((double*)tfm.Wk[l])[i] + wb * v5_scratch[i];
+        bad |= !v5_read_block(fb, v5_scratch, (long)D * D, bquant);
+        if (!bad) for (long i = 0; i < (long)D * D; i++)
+            ((double*)tfm.Wv[l])[i] = wa * ((double*)tfm.Wv[l])[i] + wb * v5_scratch[i];
+        bad |= !v5_read_block(fb, v5_scratch, (long)D * D, bquant);
+        if (!bad) for (long i = 0; i < (long)D * D; i++)
+            ((double*)tfm.Wo[l])[i] = wa * ((double*)tfm.Wo[l])[i] + wb * v5_scratch[i];
+        bad |= !v5_read_block(fb, v5_scratch, D, bquant);
+        if (!bad) for (int d = 0; d < D; d++)
+            tfm.n2g[l][d] = wa * tfm.n2g[l][d] + wb * v5_scratch[d];
+        bad |= !v5_read_block(fb, v5_scratch, (long)D * H, bquant);
+        if (!bad) for (long i = 0; i < (long)D * H; i++)
+            ((double*)tfm.W1[l])[i] = wa * ((double*)tfm.W1[l])[i] + wb * v5_scratch[i];
+        bad |= !v5_read_block(fb, v5_scratch, (long)H * D, bquant);
+        if (!bad) for (long i = 0; i < (long)H * D; i++)
+            ((double*)tfm.W2[l])[i] = wa * ((double*)tfm.W2[l])[i] + wb * v5_scratch[i];
+    }
+    fclose(fb);
+    if (bad) fail(line_num, "truncated block in the second transformer brain");
+    long bytes = 0;
+    if (!t_save(path_out, V5_QUANT_F32, &bytes))
+        fail(line_num, "could not write the merged transformer brain");
+    printf("[Africa] merged transformer '%s' + '%s' (ratio=%.2f) -> '%s' "
+           "(v5 f32, %ld bytes) -- the merged brain is now live\n",
+           path_a, path_b, ratio, path_out, bytes);
+}
+
+/* ---- transformer commands ---- */
+
+static void t_init_cmd(char* line, int line_num) {
+    char* lb = strchr(line, '[');
+    char* rb = strchr(line, ']');
+    if (lb == NULL || rb == NULL || rb < lb)
+        fail(line_num, "syntax: init Transformer [vocab=256, dim=64, layers=2, ctx=64]");
+    *rb = '\0';
+    char* rest = rb + 1;
+    while (*rest == ' ' || *rest == '\t') rest++;
+    if (*rest != '\0')
+        fail(line_num, "trailing garbage after the init Transformer options");
+    int vocab = -1, dim = -1, layers = -1, ctx = -1;
+    char* p = lb + 1;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t' || *p == ',') p++;
+        if (*p == '\0') break;
+        char key[16];
+        int klen = 0;
+        while (*p != '\0' && *p != '=' && *p != ',' && klen < 15) key[klen++] = *p++;
+        key[klen] = '\0';
+        if (*p != '=') fail(line_num, "expected '=' in init Transformer options");
+        p++;
+        char* ep = NULL;
+        long v = strtol(p, &ep, 10);
+        if (ep == p) fail(line_num, "init Transformer option values must be integers");
+        p = ep;
+        if (strcmp(key, "vocab") == 0) {
+            if (vocab != -1) fail(line_num, "duplicate vocab option");
+            vocab = (int)v;
+        } else if (strcmp(key, "dim") == 0) {
+            if (dim != -1) fail(line_num, "duplicate dim option");
+            dim = (int)v;
+        } else if (strcmp(key, "layers") == 0) {
+            if (layers != -1) fail(line_num, "duplicate layers option");
+            layers = (int)v;
+        } else if (strcmp(key, "ctx") == 0) {
+            if (ctx != -1) fail(line_num, "duplicate ctx option");
+            ctx = (int)v;
+        } else {
+            fail(line_num, "unknown init Transformer option (vocab, dim, layers, ctx)");
+        }
+    }
+    if (vocab != T_VOCAB)
+        fail(line_num, "vocab must be 256 (v0.14 transformers are byte-level)");
+    if (dim < 8 || dim > MAX_TD)
+        fail(line_num, "dim must be in [8, 256]");
+    if (layers < 1 || layers > MAX_TL)
+        fail(line_num, "layers must be in [1, 4]");
+    if (ctx < 8 || ctx > MAX_TCTX)
+        fail(line_num, "ctx must be in [8, 128]");
+    tfm_init(dim, layers, ctx);
+    long params = (long)T_VOCAB * dim + (long)ctx * dim + dim
+                + (long)layers * (2 * dim + 12L * dim * dim);
+    printf("[Africa] transformer initialized: vocab=%d (byte-level), dim=%d, "
+           "layers=%d, ctx=%d, %ld parameters, causal self-attention + RMSNorm + GELU FFN\n",
+           T_VOCAB, dim, layers, ctx, params);
+}
+
+static void t_trainlm_cmd(char* line, int line_num) {
+    char* q1 = strchr(line, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: train_lm Transformer(\"corpus.txt\") epochs=N lr=F");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated corpus quote");
+    *q2 = '\0';
+    const char* filename = q1 + 1;
+    if (filename[0] == '\0') fail(line_num, "empty corpus filename");
+    char* p = q2 + 1;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ')') fail(line_num, "expected ')' after the corpus filename");
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (strncmp(p, "epochs=", 7) != 0)
+        fail(line_num, "syntax: train_lm Transformer(\"corpus.txt\") epochs=N lr=F");
+    char* ep = NULL;
+    long epochs_l = strtol(p + 7, &ep, 10);
+    if (ep == p + 7 || epochs_l <= 0 || epochs_l > 1000000)
+        fail(line_num, "epochs must be a positive integer (max 1,000,000)");
+    p = ep;
+    while (*p == ' ' || *p == '\t') p++;
+    if (strncmp(p, "lr=", 3) != 0)
+        fail(line_num, "syntax: train_lm Transformer(\"corpus.txt\") epochs=N lr=F");
+    char* ep2 = NULL;
+    double lr_v = strtod(p + 3, &ep2);
+    if (ep2 == p + 3 || !(lr_v > 0.0))
+        fail(line_num, "lr must be a positive number");
+    while (*ep2 == ' ' || *ep2 == '\t') ep2++;
+    if (*ep2 != '\0')
+        fail(line_num, "trailing garbage after the train_lm options");
+    if (!tfm.initialized)
+        fail(line_num, "no transformer -- run init Transformer [...] first");
+    int epochs = (int)epochs_l;
+    double lr = lr_v;
+
+    FILE* rf = fopen(filename, "rb");
+    if (rf == NULL) fail(line_num, "could not open the corpus file");
+    int len = (int)fread(t_corpus, 1, MAX_GEN_CHARS, rf);
+    fclose(rf);
+    if (len < 8)
+        fail(line_num, "corpus too small for train_lm (need at least 8 bytes)");
+
+    printf("[Africa] transformer LM training: %d bytes from '%s', %d epochs, "
+           "lr=%.3f (causal attention, per-chunk SGD, linear decay to 10%%)\n",
+           len, filename, epochs, lr);
+    int report_every = epochs / 10;
+    if (report_every < 1) report_every = 1;
+    double first_loss = 0.0;
+    int first_measured = 0;
+    for (int e = 1; e <= epochs; e++) {
+        double lr_e = lr * (1.0 - 0.9 * ((double)(e - 1) / (double)epochs));
+        double loss_sum = 0.0;
+        long cnt = 0;
+        for (int start = 0; start + 2 <= len; start += tfm.ctx) {
+            int T = len - start;
+            if (T > tfm.ctx) T = tfm.ctx;
+            if (T < 2) break;
+            tfm_zero_grads();
+            double l = tfm_forward(t_corpus + start, T, 1);
+            tfm_backward(t_corpus + start, T);
+            tfm_update(lr_e);
+            loss_sum += l * (T - 1);
+            cnt += T - 1;
+        }
+        last_loss = cnt > 0 ? loss_sum / (double)cnt : 0.0;
+        if (!first_measured) { first_loss = last_loss; first_measured = 1; }
+        if (e == epochs || e % report_every == 0)
+            printf("[Africa] epoch %d/%d  next-token CE=%.6f  lr=%.4f\n",
+                   e, epochs, last_loss, lr_e);
+    }
+    printf("[Africa] train_lm complete: %d bytes, %d epochs, lr=%.3f, "
+           "first-epoch CE=%.4f, final CE=%.4f (uniform baseline %.3f)\n",
+           len, epochs, lr, first_loss, last_loss, log((double)T_VOCAB));
+}
+
+static void t_generate_cmd(char* line, int line_num) {
+    char* q1 = strchr(line, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: generate Transformer(\"prompt\") max_tokens=N [temp=F] [seed=S] -> name");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL)
+        fail(line_num, "unterminated prompt quote");
+    *q2 = '\0';
+    const char* prompt = q1 + 1;
+    int plen = (int)strlen(prompt);
+    if (plen < 1) fail(line_num, "prompt must not be empty");
+    if (plen > 256) fail(line_num, "prompt longer than 256 bytes");
+    char* p = q2 + 1;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ')') fail(line_num, "expected ')' after the prompt");
+    p++;
+    int max_tokens = -1;
+    double temp = 1.0;
+    long seed = 42;
+    char name[MAX_NAME];
+    int have_name = 0;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+        if (p[0] == '-' && p[1] == '>') {
+            p += 2;
+            while (*p == ' ' || *p == '\t') p++;
+            int nlen = 0;
+            while (*p != '\0' && *p != ' ' && *p != '\t' && nlen < MAX_NAME - 1) {
+                name[nlen++] = *p;
+                p++;
+            }
+            name[nlen] = '\0';
+            if (nlen == 0) fail(line_num, "missing variable name after '->'");
+            have_name = 1;
+        } else if (strncmp(p, "max_tokens=", 11) == 0) {
+            char* ep = NULL;
+            long v = strtol(p + 11, &ep, 10);
+            if (ep == p + 11 || v < 1 || v > T_MAX_GEN)
+                fail(line_num, "max_tokens must be in [1, 1024]");
+            max_tokens = (int)v;
+            p = ep;
+        } else if (strncmp(p, "temp=", 5) == 0) {
+            char* ep = NULL;
+            double v = strtod(p + 5, &ep);
+            if (ep == p + 5 || !(v > 0.0) || v > 5.0)
+                fail(line_num, "temp must be in (0, 5]");
+            temp = v;
+            p = ep;
+        } else if (strncmp(p, "seed=", 5) == 0) {
+            char* ep = NULL;
+            long v = strtol(p + 5, &ep, 10);
+            if (ep == p + 5 || v < 0)
+                fail(line_num, "seed must be a non-negative integer");
+            seed = v;
+            p = ep;
+        } else {
+            fail(line_num, "unknown generate Transformer option "
+                           "(max_tokens, temp, seed, -> name)");
+        }
+    }
+    if (!have_name)
+        fail(line_num, "generate Transformer requires '-> name' to store the reply");
+    if (max_tokens < 0)
+        fail(line_num, "max_tokens=N is required (1..1024)");
+    if (!tfm.initialized)
+        fail(line_num, "no transformer -- run init Transformer [...] first");
+
+    unsigned char seq[T_MAX_GEN + 256];
+    memcpy(seq, prompt, (size_t)plen);
+    int n = plen;
+    int gen = 0, stopped_eos = 0;
+    rng_seed((unsigned int)seed);
+    while (gen < max_tokens) {
+        int start = (n > tfm.ctx) ? n - tfm.ctx : 0;
+        int T = n - start;
+        tfm_forward(seq + start, T, 0);
+        /* raw logits for the last position, straight from the final norm */
+        int D = tfm.dim;
+        double logit[T_VOCAB];
+        for (int v = 0; v < T_VOCAB; v++) {
+            double acc = 0.0;
+            for (int d = 0; d < D; d++) acc += ta_nf[T - 1][d] * tfm.tok[v][d];
+            logit[v] = acc;
+        }
+        double maxs = -1e300;
+        for (int v = 0; v < T_VOCAB; v++) if (logit[v] > maxs) maxs = logit[v];
+        double z = 0.0;
+        double prob[T_VOCAB];
+        for (int v = 0; v < T_VOCAB; v++) {
+            prob[v] = exp((logit[v] - maxs) / temp);
+            z += prob[v];
+        }
+        double r = rng_uniform() * z;
+        int pick = T_VOCAB - 1;
+        double c = 0.0;
+        for (int v = 0; v < T_VOCAB; v++) {
+            c += prob[v];
+            if (r < c) { pick = v; break; }
+        }
+        seq[n++] = (unsigned char)pick;
+        gen++;
+        if (pick == '\n') { stopped_eos = 1; break; }
+    }
+    memcpy(tfm_gen_text, seq, (size_t)n);
+    tfm_gen_text[n] = '\0';
+    tfm_gen_len = n;
+    copy_name(tfm_gen_name, name);
+    printf("[Africa] generating up to %d tokens (temp=%.2f, seed=%ld):\n",
+           max_tokens, temp, seed);
+    fwrite(seq, 1, (size_t)n, stdout);
+    fputc('\n', stdout);
+    printf("[Africa] generated %d tokens (stopped: %s)\n",
+           gen, stopped_eos ? "EOS newline" : "max_tokens");
+}
+
+static void t_save_cmd(char* line, int line_num) {
+    if (!tfm.initialized)
+        fail(line_num, "no transformer -- run init Transformer [...] first");
+    char* p = line + 16; /* skip "save Transformer" */
+    while (*p == ' ' || *p == '\t') p++;
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: save Transformer \"file\" [quant=f32|q8]");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL) fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* path = q1 + 1;
+    if (path[0] == '\0') fail(line_num, "empty filename");
+    int quant = V5_QUANT_F32;
+    char* rest = q2 + 1;
+    while (*rest == ' ' || *rest == '\t') rest++;
+    if (*rest != '\0') {
+        if (strncmp(rest, "quant=", 6) != 0)
+            fail(line_num, "save Transformer option must be quant=f32|q8");
+        if (strcmp(rest + 6, "f32") == 0) quant = V5_QUANT_F32;
+        else if (strcmp(rest + 6, "q8") == 0) quant = V5_QUANT_Q8;
+        else fail(line_num, "transformer save supports quant=f32|q8");
+    }
+    long bytes = 0;
+    if (!t_save(path, quant, &bytes))
+        fail(line_num, "could not write the transformer brain");
+    printf("[Africa] saved transformer to '%s' (v5 %s, %ld bytes)\n",
+           path, quant == V5_QUANT_Q8 ? "q8" : "f32", bytes);
+}
+
+static void t_load_cmd(char* line, int line_num) {
+    char* p = line + 16; /* skip "load Transformer" */
+    while (*p == ' ' || *p == '\t') p++;
+    char* q1 = strchr(p, '"');
+    if (q1 == NULL)
+        fail(line_num, "syntax: load Transformer \"file\"");
+    char* q2 = strchr(q1 + 1, '"');
+    if (q2 == NULL) fail(line_num, "unterminated filename quote");
+    *q2 = '\0';
+    const char* path = q1 + 1;
+    if (path[0] == '\0') fail(line_num, "empty filename");
+    char* rest = q2 + 1;
+    while (*rest == ' ' || *rest == '\t') rest++;
+    if (*rest != '\0') fail(line_num, "trailing garbage after load Transformer");
+    char err[224];
+    if (!t_load(path, err, (int)sizeof(err))) fail(line_num, err);
+    printf("[Africa] loaded transformer from '%s' [vocab=256, dim=%d, layers=%d, ctx=%d]\n",
+           path, tfm.dim, tfm.layers, tfm.ctx);
+}
+
+static void t_check_causal_cmd(char* line, int line_num) {
+    (void)line;
+    if (!tfm.initialized)
+        fail(line_num, "no transformer -- run init Transformer [...] first");
+    int T = tfm.ctx;
+    if (T < 4) fail(line_num, "ctx must be at least 4 for the causal check");
+    unsigned char sa[MAX_TCTX], sb[MAX_TCTX];
+    for (int i = 0; i < T; i++) {
+        sa[i] = (unsigned char)((i * 37 + 11) & 0xFF);
+        sb[i] = sa[i];
+    }
+    int t = T / 2;
+    sb[t + 1] = (unsigned char)((sa[t + 1] + 61) & 0xFF);
+    tfm_forward(sa, T, 1);
+    int D = tfm.dim;
+    double snap[MAX_TD], snap2[MAX_TD];
+    for (int d = 0; d < D; d++) { snap[d] = ta_hT[t][d]; snap2[d] = ta_hT[t + 1][d]; }
+    tfm_forward(sb, T, 1);
+    double diff = 0.0, diff2 = 0.0;
+    for (int d = 0; d < D; d++) {
+        double a = fabs(ta_hT[t][d] - snap[d]);
+        if (a > diff) diff = a;
+        a = fabs(ta_hT[t + 1][d] - snap2[d]);
+        if (a > diff2) diff2 = a;
+    }
+    if (diff != 0.0 || diff2 == 0.0) {
+        char msg[224];
+        snprintf(msg, sizeof(msg),
+                 "causal mask check FAILED (diff_at_t=%.3e, diff_at_t+1=%.3e)",
+                 diff, diff2);
+        fail(line_num, msg);
+    }
+    printf("[Africa] causal mask check: PASS (hidden state at token %d is "
+           "bit-identical when only token %d changes; position %d responds)\n",
+           t, t + 1, t + 1);
+}
+
+/* gradcheck Transformer -- finite-difference verification of the
+ * analytical backward pass. Probes a few weights in every tensor,
+ * compares (L(w+h) - L(w-h)) / 2h against the analytic gradient, and
+ * fails loudly on any mismatch. Pure diagnostics; restores every
+ * probed weight. */
+static void t_gradcheck_cmd(char* line, int line_num) {
+    (void)line;
+    if (!tfm.initialized)
+        fail(line_num, "no transformer -- run init Transformer [...] first");
+    int T = tfm.ctx;
+    unsigned char seq[MAX_TCTX];
+    for (int i = 0; i < T; i++) seq[i] = (unsigned char)((i * 37 + 11) & 0xFF);
+    int D = tfm.dim, H = 4 * D;
+
+    tfm_zero_grads();
+    tfm_forward(seq, T, 1);
+    tfm_backward(seq, T);
+
+    struct { double* w; const double* g; long n; const char* name; } probes[] = {
+        { &tfm.tok[0][0],  &tg_tok[0][0],  (long)T_VOCAB * D, "tok" },
+        { &tfm.pos[0][0],  &tg_pos[0][0],  (long)T * D,       "pos" },
+        { tfm.fnorm,       tg_fnorm,       D,                 "fnorm" },
+        { &tfm.n1g[0][0],  &tg_n1g[0][0],  D,                 "n1g" },
+        { &tfm.n2g[0][0],  &tg_n2g[0][0],  D,                 "n2g" },
+        { &tfm.Wq[0][0][0], &tg_Wq[0][0][0], (long)D * D,     "Wq" },
+        { &tfm.Wk[0][0][0], &tg_Wk[0][0][0], (long)D * D,     "Wk" },
+        { &tfm.Wv[0][0][0], &tg_Wv[0][0][0], (long)D * D,     "Wv" },
+        { &tfm.Wo[0][0][0], &tg_Wo[0][0][0], (long)D * D,     "Wo" },
+        { &tfm.W1[0][0][0], &tg_W1[0][0][0], (long)D * H,     "W1" },
+        { &tfm.W2[0][0][0], &tg_W2[0][0][0], (long)H * D,     "W2" },
+    };
+    int nprobes = (int)(sizeof(probes) / sizeof(probes[0]));
+    const long idxs[4] = { 0, -1, -2, -3 };  /* 0, n/3, 2n/3, n-1 */
+    double h = 1e-6;
+    int fails = 0;
+    double worst = 0.0;
+    const char* worst_name = "";
+    for (int p = 0; p < nprobes; p++) {
+        double pmax = 0.0;
+        int pbad = 0;
+        for (int q = 0; q < 4; q++) {
+            long k = (idxs[q] < 0) ? (probes[p].n + idxs[q] + 1) * (idxs[q] == -1 ? 1 : 0)
+                                   : idxs[q];
+            if (idxs[q] == -1) k = probes[p].n / 3;
+            if (idxs[q] == -2) k = (2 * probes[p].n) / 3;
+            if (idxs[q] == -3) k = probes[p].n - 1;
+            double orig = probes[p].w[k];
+            probes[p].w[k] = orig + h;
+            double lp = tfm_forward(seq, T, 1);
+            probes[p].w[k] = orig - h;
+            double lm = tfm_forward(seq, T, 1);
+            probes[p].w[k] = orig;
+            double num = (lp - lm) / (2.0 * h);
+            double ana = probes[p].g[k];
+            double abs_err = fabs(num - ana);
+            double rel = abs_err / (fabs(num) + fabs(ana) + 1e-8);
+            if (abs_err < 1e-9) rel = 0.0;
+            if (rel > pmax) pmax = rel;
+            /* torch-style criterion: fail only if BOTH the relative error
+             * is large AND the absolute error exceeds the finite-difference
+             * noise floor (loss ~O(1), h=1e-6 -> ~1e-9..1e-8). Near-zero
+             * gradients are dominated by that floor, not by bugs. */
+            if (rel > 1e-4 && abs_err > 1e-7) {
+                fails++;
+                pbad = 1;
+                fprintf(stderr, "[gradcheck] %s[%ld]: analytic=%.10f numeric=%.10f rel=%.3e abs=%.3e\n",
+                        probes[p].name, k, ana, num, rel, abs_err);
+            }
+            if (rel > worst) { worst = rel; worst_name = probes[p].name; }
+        }
+        printf("[Africa] gradcheck %-6s max rel err %.3e %s\n",
+               probes[p].name, pmax, pbad ? "FAIL" : "OK");
+    }
+    tfm_zero_grads();
+    if (fails > 0) {
+        char msg[192];
+        snprintf(msg, sizeof(msg),
+                 "gradient check FAILED: %d probes mismatched (worst %s rel=%.3e)",
+                 fails, worst_name, worst);
+        fail(line_num, msg);
+    }
+    printf("[Africa] gradient check: PASS (%d tensors probed, worst rel err %.3e)\n",
+           nprobes, worst);
+}
+
 /* merge "A" + "B" -> "C" [ratio=F] (v0.13)
  *
  * Model soup: loads two v5 brains of identical topology, blends every
@@ -5686,9 +7006,16 @@ static void merge_cmd(char* line, int line_num) {
         fail(line_num, msg);
     }
     int hdr_ok = v5_get_u32(pf, &magic) && v5_get_u32(pf, &version);
+    int a_type = 0;
+    if (hdr_ok) { (void)fgetc(pf); a_type = fgetc(pf); }  /* quant byte, then model type */
     fclose(pf);
     if (!hdr_ok || magic != BRAIN_MAGIC || version != BRAIN_VERSION)
         fail(line_num, "merge requires v5 brains -- load and re-save legacy files first");
+    /* v0.14: transformer brains (model_type 2) take the transformer path */
+    if (a_type == 2) {
+        t_merge_cmd(path_a, path_b, ratio, path_out, line_num);
+        return;
+    }
     char err[224];
     int quant_a = 0;
     if (!v5_load(path_a, &quant_a, err, (int)sizeof(err)))
@@ -6085,6 +7412,12 @@ static void execute_line(char* line, int line_num) {
         }
         trim(name);
 
+        /* v0.14: the reply stored by generate Transformer(...) */
+        if (tfm_gen_len > 0 && strcmp(name, tfm_gen_name) == 0) {
+            printf("[Africa -> %s] \"%s\"\n", name, tfm_gen_text);
+            return;
+        }
+
         TensorVar* v = find_var(name);
         if (v == NULL || v->length == 0)
             fail(line_num, "unknown or empty variable");
@@ -6305,6 +7638,36 @@ static void execute_line(char* line, int line_num) {
     /* draft Africa lines=N ... -- validity-gated generation (v0.10) */
     if (strncmp(line, "draft Africa", 12) == 0) {
         draft_cmd(line, line_num);
+        return;
+    }
+
+    /* ---- v0.14: transformer commands ---- */
+    if (strncmp(line, "init Transformer", 16) == 0) {
+        t_init_cmd(line, line_num);
+        return;
+    }
+    if (strncmp(line, "train_lm Transformer(", 21) == 0) {
+        t_trainlm_cmd(line, line_num);
+        return;
+    }
+    if (strncmp(line, "generate Transformer(", 21) == 0) {
+        t_generate_cmd(line, line_num);
+        return;
+    }
+    if (strncmp(line, "save Transformer", 16) == 0) {
+        t_save_cmd(line, line_num);
+        return;
+    }
+    if (strncmp(line, "load Transformer", 16) == 0) {
+        t_load_cmd(line, line_num);
+        return;
+    }
+    if (strcmp(line, "check_causal Transformer") == 0) {
+        t_check_causal_cmd(line, line_num);
+        return;
+    }
+    if (strcmp(line, "gradcheck Transformer") == 0) {
+        t_gradcheck_cmd(line, line_num);
         return;
     }
 

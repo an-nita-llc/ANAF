@@ -4,105 +4,150 @@
 1	about
 2	africa
 3	african
-4	are
-5	bassa
-6	biggest
-7	buchanan
-8	capital
-9	counties
-10	country
-11	county
-12	crops
-13	currency
-14	desert
-15	did
-16	do
-17	does
-18	dollar
-19	export
-20	farming
-21	first
-22	flag
-23	flows
-24	for
-25	founded
-26	founding
-27	freedom
-28	gain
-29	grand
-30	great
-31	grown
-32	have
-33	hello
-34	hi
-35	highest
-36	how
-37	in
-38	independence
-39	is
-40	island
-41	its
-42	known
-43	lake
-44	land
-45	language
-46	languages
-47	largest
-48	liberia
-49	liberian
-50	like
-51	live
-52	local
-53	lofa
-54	longest
-55	look
-56	main
-57	many
-58	me
-59	money
-60	monrovia
-61	montserrado
-62	mount
-63	mountain
-64	mountains
-65	name
-66	nile
-67	nimba
-68	north
-69	of
-70	official
-71	okay
-72	peak
-73	people
-74	piso
-75	population
-76	providence
-77	river
-78	rivers
-79	rubber
-80	settlers
-81	speak
-82	spoken
-83	tell
-84	thank
-85	thanks
-86	the
-87	there
-88	through
-89	today
-90	use
-91	was
-92	west
-93	what
-94	when
-95	where
-96	which
-97	who
-98	why
-99	won
-100	wuteve
-101	year
-102	you
+4	amharic
+5	are
+6	bassa
+7	bawo
+8	biggest
+9	buchanan
+10	capital
+11	city
+12	community
+13	congo
+14	counties
+15	countries
+16	country
+17	county
+18	cover
+19	crops
+20	currency
+21	desert
+22	dey
+23	did
+24	do
+25	does
+26	dollar
+27	dr
+28	eac
+29	east
+30	ecowas
+31	egypt
+32	export
+33	falls
+34	farming
+35	first
+36	flag
+37	flows
+38	for
+39	founded
+40	founding
+41	freedom
+42	gain
+43	ghana
+44	grand
+45	great
+46	greeting
+47	grown
+48	has
+49	hausa
+50	have
+51	headquarters
+52	hello
+53	hi
+54	highest
+55	how
+56	in
+57	independence
+58	is
+59	island
+60	its
+61	jambo
+62	kenya
+63	known
+64	kolokwa
+65	lake
+66	land
+67	language
+68	languages
+69	largest
+70	liberia
+71	liberian
+72	like
+73	lingala
+74	live
+75	local
+76	location
+77	lofa
+78	longest
+79	look
+80	madagascar
+81	main
+82	many
+83	mbote
+84	me
+85	mean
+86	money
+87	monrovia
+88	montserrado
+89	most
+90	mount
+91	mountain
+92	mountains
+93	name
+94	nigeria
+95	nile
+96	nimba
+97	north
+98	number
+99	of
+100	official
+101	okay
+102	peak
+103	people
+104	piso
+105	populated
+106	population
+107	populous
+108	providence
+109	region
+110	river
+111	rivers
+112	rubber
+113	sadc
+114	sannu
+115	sawubona
+116	say
+117	selam
+118	settlers
+119	south
+120	speak
+121	spoken
+122	stand
+123	swahili
+124	tell
+125	thank
+126	thanks
+127	the
+128	there
+129	through
+130	today
+131	union
+132	use
+133	victoria
+134	was
+135	west
+136	what
+137	when
+138	where
+139	which
+140	who
+141	why
+142	won
+143	wuteve
+144	year
+145	yoruba
+146	you
+147	zulu
 [answers]
 0	hello! i am anaf, a small neural network -- ask me about liberia or africa
 1	monrovia is the capital of liberia
@@ -131,4 +176,28 @@
 24	you are welcome -- ask me more about liberia or africa
 25	i am doing well -- every training run makes me smarter
 26	algeria is the largest country in africa
-27	i do not know that yet -- ask about the capital flag language counties rivers mountains desert nile or say hello
+27	the african union is a continental organization of 55 member states
+28	the african union headquarters is in addis ababa ethiopia
+29	ecowas is the economic community of west african states
+30	ecowas unites the states of west africa
+31	the east african community is known as eac
+32	sadc is the southern african development community
+33	cairo is the capital of egypt
+34	abuja is the capital of nigeria
+35	nairobi is the capital of kenya
+36	accra is the capital of ghana
+37	pretoria is a capital city of south africa
+38	kinshasa is the capital of the dr congo
+39	victoria falls is a famous waterfall on the zambezi river
+40	lake victoria is the largest lake in africa
+41	madagascar is the largest island in africa
+42	africa has 54 countries
+43	nigeria is the most populous country in africa
+44	jambo is a swahili greeting meaning hello
+45	sawubona is a zulu greeting meaning hello
+46	sannu is a hausa greeting meaning hello
+47	selam is an amharic greeting meaning peace
+48	mbote is a lingala greeting meaning hello
+49	bawo ni is a yoruba greeting asking how you are
+50	how you dey is liberian kolokwa for how are you
+51	i do not know that yet -- ask about the capital flag language counties rivers mountains desert nile or say hello
